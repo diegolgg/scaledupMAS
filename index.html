@@ -19,7 +19,7 @@
     <p class="authors"><span>Diego Luca Gonzalez Gauss</span><span>Lucas Heneveld</span><span>Enrico Yao-Bate</span><span>Anthony Zhu</span></p>
     <p class="affil">Department of Statistics, Harvard University</p>
     <p class="venue">STAT 236 Final Project, Fall 2026</p>
-    <div class="links"><a href="https://github.com/diegolgg/scaledupMAS">Code</a><a href="https://huggingface.co/datasets/scaledupmas-236/scaledupmas-runs">Runs</a><a class="alt" href="explore/index.html">Run visualizer</a></div>
+    <div class="links"><a href="paper.pdf">Paper</a><a href="https://github.com/diegolgg/scaledupMAS">Code</a><a href="https://huggingface.co/datasets/scaledupmas-236/scaledupmas-runs">Runs</a><a class="alt" href="explore/index.html">Run visualizer</a></div>
     <p class="tldr"><span class="tag">TL;DR</span>Bounded search <span class="b">succeeds as a communication channel</span>, yet peer citations <span class="a">track correctness only when readers can verify claims locally</span>.</p>
   </header>
   <figure class="card" id="rv" aria-label="Replay of two real runs">
@@ -38,7 +38,7 @@
 
 <section id="abstract"><div class="wrap">
   <div class="head"><h2>Abstract</h2></div>
-  <p class="narrow">Multi-agent systems built on large language models tend to degrade as the number of agents <i>N</i> grows, since adding agents floods each agent's context with peer outputs, buries useful intermediate work in noise, and turns central coordinators into fragile bottlenecks. ScaleMAS is a recent substrate-centric architecture in which asynchronous agents communicate solely through a shared store of citation-linked notes. Rather than reading every peer's output, each agent queries the store and sees at most <i>k</i> = 8 results ranked by text match plus a decaying citation weight, keeping per-query reading fixed while using peer reuse as a decentralized quality proxy. We evaluate this mechanism statistically up to <i>N</i> = 128 agents across stronger open and frontier models on 76 runs of a rebuilt 67-pair contradiction audit, 646 runs on Silo-Bench (<i>N</i> = 2–100), and three <i>N</i> = 64 runs on PhantomWiki. To our knowledge, this is the first systematic statistical and network-level audit of ScaleMAS beyond its <i>N</i> = 16 main benchmarks and single-model scaling sweeps. Logging every search page alongside every citation to separate visibility from agent choice, we find that bounded search connects dispersed evidence reliably, yet peer citations favor right claims only where readers can verify them locally, and reliably only for Qwen3.8-27B. Where claims cannot be checked locally, the citation boost crowds search onto a narrow subset of already-found pairs without improving accuracy, and because citations carry no sign, citing a wrong message to refute it increases its visibility just as an endorsement does. Finally, network-statistics analysis of the resulting citation graphs reveals that models organize in distinct ways (from shard-bound clusters in open models to single-core hub-and-authority structures in frontier models), while showing how standard spectral and goodness-of-fit defaults can mislead on machine-generated citation networks unless their nulls, eigenvalue choices, and text-edge alignment are checked.</p>
+  <p class="narrow">Multi-agent systems built on large language models tend to degrade as the number of agents <i>N</i> grows, since adding agents floods each agent's context with peer outputs, buries useful intermediate work in noise, and turns central coordinators into fragile bottlenecks. ScaleMAS is a recent substrate-centric architecture in which asynchronous agents communicate solely through a shared store of citation-linked notes. Rather than reading every peer's output, each agent queries the store and sees at most <i>k</i> = 8 results ranked by text match plus a decaying citation weight. The idea is that bounded search keeps per-agent reading fixed as <i>N</i> grows, while peer citations act as a decentralized signal of quality. We evaluate this mechanism statistically up to <i>N</i> = 128 agents across stronger open and frontier models on 76 runs of a rebuilt 67-pair contradiction audit, 646 runs on Silo-Bench (<i>N</i> = 2–100), and three <i>N</i> = 64 runs on PhantomWiki. To our knowledge, this is the first systematic statistical and network-level audit of ScaleMAS beyond its <i>N</i> = 16 main benchmarks and single-model scaling sweeps. Logging every search page alongside every citation to separate visibility from agent choice, we find that bounded search connects dispersed evidence reliably, yet peer citations favor right claims only on the checkable task, and reliably only for Qwen3.8-27B. Where claims cannot be checked locally, the citation boost crowds search onto a narrow subset of already-found pairs without improving accuracy, and because citations carry no sign, citing a wrong message to refute it increases its visibility just as an endorsement does. Finally, network analysis of the resulting citation graphs reveals that models organize in distinct ways (from shard-bound clusters in open models to single-core hub-and-authority structures in frontier models), while showing that endogenous, machine-generated citation graphs break standard spectral and goodness-of-fit defaults developed for human citation networks.</p>
 </div></section>
 
 <section id="method"><div class="wrap">
@@ -96,16 +96,16 @@
       <caption>Preference for citing a right message over a wrong one shown beside it (log-odds; above 0 favours right)</caption>
       <thead><tr><th>Model (runs)</th><th>R − W</th></tr></thead>
       <tbody>
-        <tr class="grp"><td colspan="2">Audit, N = 64 (s.e.)</td></tr>
-        <tr><td>Qwen3.8-27B (5)</td><td>−0.016 (0.135)</td></tr>
-        <tr><td>Opus 5.5 (3)</td><td>+0.006 (0.077)</td></tr>
-        <tr><td>Hydrogen (3)</td><td>−0.142 (0.061)</td></tr>
+        <tr class="grp"><td colspan="2">Audit, N = 64 (95% CI)</td></tr>
+        <tr><td>Qwen3.8-27B (5)</td><td>−0.02 [−0.58, 0.27]</td></tr>
+        <tr><td>Opus 5.5 (3)</td><td>+0.01 [−0.12, 0.06]</td></tr>
+        <tr><td>Hydrogen (3)</td><td>−0.14 [−0.33, 0.11]</td></tr>
         <tr class="grp"><td colspan="2">Silo-Bench, N ∈ {50, 100} (95% CI)</td></tr>
         <tr><td>Qwen3.8-27B (56)</td><td class="hi">+0.42 [0.24, 0.64]</td></tr>
         <tr><td>Opus 5.5 (23)</td><td>+0.12 [−0.42, 0.66]</td></tr>
         <tr><td>gpt-oss-120b (20)</td><td>+0.12 [−0.52, 0.80]</td></tr>
       </tbody></table></div>
-      <figcaption>Display-stratified conditional logit. Audit: display-clustered SEs. Silo-Bench: 95% whole-run bootstrap intervals, excluding II-17 and III-21.</figcaption></figure>
+      <figcaption>Display-stratified conditional logit, with 95% whole-run bootstrap intervals (1,000 resamples for the audit, 200 for Silo-Bench). Silo-Bench excludes II-17 and III-21.</figcaption></figure>
   </div>
 </div></section>
 
