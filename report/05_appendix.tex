@@ -1,0 +1,170 @@
+\section{Experimental Design, Audit Rebuild Details, and Benchmark Hygiene}
+\label{app:hygiene}
+
+This appendix documents our complete experimental inventory, explains in detail why we had to rebuild ScaleMAS's contradiction audit from scratch, and quantifies the two Silo-Bench case exclusions made before modeling.
+
+\subsection{Full Run Inventory}
+
+Table~\ref{tab:design} lists all $76$ contradiction-audit runs ($72$ shared-store and $4$ store-off), $646$ completed Silo-Bench shared-store runs, and $3$ PhantomWiki cross-check runs analyzed in this project. Because citations and search exposures co-evolve endogenously inside any single run, each audit setting was chosen prior to execution to isolate one specific mechanism: removing the citation weight ($\alpha = 0$), sweeping persistence ($\gamma \in \{0.90, 0.98, 1.00\}$), removing corpus sharding (unsharded versus store-off), removing all planted pairs (placebo), varying the number of ground-truth shards ($S \in \{4, 8, 16, 32\}$) to test spectral detectability thresholds, and assigning overlapping four-block topics to evaluate Mixed-SCORE against known mixed memberships.
+
+\begin{table}[ht]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\caption{Full inventory of experimental arms across the contradiction audit ($76$ runs: $72$ shared-store and $4$ store-off), Silo-Bench ($646$ total completed shared-store runs across all six cases including $12$ boost-off and excluded II-17 runs, plus no-store and single-agent baselines), and PhantomWiki ($3$ shared-store cross-check runs).}
+\label{tab:design}
+\begin{tabularx}{\textwidth}{@{}llp{3.0cm}p{2.9cm}X@{}}
+\toprule
+Task & Setting & Models & Sizes $N$ (runs) & Control purpose \\
+\midrule
+Audit & Sharded ($S=8$) & Qwen27B; 4 frontier & 16--128 (18); 32--64 (11) & Baseline pooled discovery across models and $N$ \\
+Audit & Unsharded, store-off & Qwen27B & 16--128 (12 unsh., 4 off) & Store value when sharding is removed \\
+Audit & Boost ($\alpha=0$), decay ($\gamma$) & Qwen27B; Opus & 64, 128 (11 Qwen; 1 Opus) & Causal boost and persistence dose--response \\
+Audit & Shards ($S\in\{4,16,32\}$), $512$-tok & Qwen27B & 64 (6 shard; 2 length) & Spectral SNR across $K=S$; output cap \\
+Audit & Topics ($K=4$), placebo & Qwen27B & 64 (6 topics; 5 placebo) & Known Mixed-SCORE; hubs with $0$ pairs \\
+Silo & 5 cases; boost off ($\alpha=0$) & Qwen27B/9B, gpt-oss; Opus, Hydro & 2--100 (646 total; 12 $\alpha=0$, 10 matched) & Verifiable aggregation and causal boost \\
+Phantom & Unsharded multi-hop & Qwen27B; Opus & 64 (2 Qwen; 1 Opus) & Unsharded cross-task check on clustering and curation \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Why and How We Rebuilt the Contradiction Audit}
+
+Since \citet{qi2026scalemas} did not release their contradiction-audit corpus, our first step was to reproduce their exact recipe: take software documentation split into roughly one-page snippets, prompt an LLM to edit one of two related snippets to introduce a contradiction, and accept the pair only after four separate LLM judges from the same model approve it. Rather than assuming that recipe produced valid pairs, we tested the resulting pairs empirically and uncovered three defects that undermine any evaluation of coordination.
+
+\begin{enumerate}
+  \item \textbf{Pretraining-memory leakage.} Even after all four judges approved a pair as subtle and context-dependent, showing Opus 5.5 the single edited snippet alone allowed it to identify the exact edited sentence in $38$ of $40$ pairs. Frontier models know public software documentation well enough to spot altered facts from memory without ever reading the partner snippet or touching the shared store.
+  \item \textbf{Metric gaming without reading.} Crediting any reported pair that contains an edited snippet while ignoring false positives lets a trivial strategy (reporting every adjacent snippet pair) achieve a perfect score without reading or reconciling claims.
+  \item \textbf{No genuine pooling requirement.} In our reproduction, $8$ of $9$ within-file contradictions sat on consecutive snippets, meaning a single agent reading sequentially encounters both halves on its own and has no need for peer digests.
+\end{enumerate}
+
+Against pretraining memory, we diff each of $14$ open-source projects against a July~1, 2026 snapshot (past Opus 5.5's training cutoff) and allow edits exclusively on sentences introduced after that date, so that no model can have seen the original phrasing in training. Against metric gaming, a report receives credit only if it names the exact pair, and false reports are logged separately. Against trivial single-agent reading, pair halves are forbidden from being adjacent snippets.
+
+Most importantly, we replaced LLM-judge approval with admission by empirical measurement. Each candidate pair is tested across ten trials per condition, and admitted only if three quantitative thresholds hold simultaneously: (i)~the weakest admission model detects the contradiction in at least $80\%$ of trials when shown both snippets side by side (so the conflict is readable); (ii)~no evaluated model flags the edited snippet alone more than $20$ percentage points above the unedited snippet (ruling out memory or stylistic artifacts); and (iii)~the unedited pair is flagged in at most $20\%$ of trials (ruling out pre-existing documentation inconsistencies). Only $3$ of $80$ pairs generated by the original recipe pass this gate. Our frozen build (\texttt{audit-v1-x8}) contains $67$ admitted pairs ($34$ value swaps and $33$ behavior changes; $41$ cross-file and $26$ within-file) distributed across $1{,}072$ snippets of $14$ projects.
+
+Two task-play choices deserve explicit justification. First, agents left unprompted on the audit search the store without ever publishing intermediate notes, leaving an empty store. Instructing them to publish a brief digest of each snippet read (matching the transcript examples in \citealp{qi2026scalemas}) and a report whenever they spot a conflict makes the store active and gives every message a deterministic reference-based label. Second, sharding the corpus into $S = 8$ disjoint partitions separating every pair's two halves (with unsharded and store-off controls retained) guarantees that pooling through the store is the sole path to discovery while supplying an exact ground-truth agent partition for spectral evaluation. The tradeoff of sharding is that it induces mechanical within-shard lexical clustering, which is precisely why Section~\ref{sec:tools} conditions SgnQ on shards and logged exposures before interpreting community structure.
+
+\subsection{Silo-Bench Label Audit: II-17 and III-21}
+
+During verification we audited every benchmark labeler before modeling, which led us to exclude two Silo-Bench cases \citep{zhang2026silobench}. First, II-17 (Diff Array) is excluded from all analyses because our shared submission prompt requested a single scalar value rather than the full difference array, causing every Opus 5.5 run at $N \in \{50, 100\}$ and all Qwen3.8-27B shared-store agents by $N = 50$ (rising from $31\%$ at $N = 2$) to submit a scalar sum instead of an array.
+
+Second, on III-21 (Distributed Sort), the benchmark prompt describes value-range partitioning whereas the official grader evaluates equal-length rank slices. Consequently, $90\%$ of Opus 5.5 and Hydrogen agents split by value and are labelled wrong by the rank grader. At $N \in \{20, 50, 100\}$ across $33$ Opus runs and $N \in \{20, 50\}$ across $10$ Hydrogen runs, III-21 alone accounts for $753$ of Opus's $1{,}010$ wrong messages ($74.6\%$) and $136$ of Hydrogen's $139$ wrong messages ($97.8\%$).
+
+Table~\ref{tab:iii21} quantifies the distortion produced by pooling III-21 with the four clean cases (I-01, I-03, II-11, III-23). Including III-21 inflates Opus 5.5's conditional-logit curation contrast from a non-significant $+0.116$ ($0.084$) to a spurious $+0.679$ ($0.082$), inflates gpt-oss-120b from $+0.115$ ($0.115$) to $+0.279$ ($0.113$), and manufactures a $+2.175$ (s.e.\ $0.262$) checkability interaction for Opus 5.5 that disappears completely ($-0.042$, s.e.\ $0.229$) once III-21 is excluded. On III-21, the labels partly record which reading of the task a group took, so pooling it confounds curation with interpretation. Only Qwen3.8-27B retains both reliable within-kind curation and a positive checkability interaction on the four clean cases.
+
+\begin{table}[ht]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{4pt}
+\caption{Impact of excluding Silo-Bench III-21 (value-split versus rank-split mismatch) on conditional-logit combined-claim curation ($N \in \{50, 100\}$) and checkability interactions ($N \in \{20, 50, 100\}$). Entries report log-odds contrasts with display-clustered sandwich SE and run count in parentheses, (s.e.; runs). Display-clustered SEs are shown for this within-specification comparison and understate run-level uncertainty relative to the whole-run bootstrap intervals in Table~\ref{tab:curation}.}
+\label{tab:iii21}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Model & Curation w/ III-21 & Curation clean (4 cases) & Checkable w/ III-21 & Checkable clean \\
+\midrule
+Qwen3.8-27B & $+0.459$ (0.034; 60) & $\mathbf{+0.418}$ (0.034; 56) & $+0.506$ (0.082; 91) & $\mathbf{+0.445}$ (0.104; 83) \\
+Opus 5.5 & $+0.679$ (0.082; 28) & $+0.116$ (0.084; 23) & $+2.175$ (0.262; 33) & $-0.042$ (0.229; 27) \\
+gpt-oss-120b & $+0.279$ (0.113; 26) & $+0.115$ (0.115; 20) & $+0.490$ (0.423; 40) & $+0.577$ (0.424; 31) \\
+Qwen3.5-9B$^*$ & --- & --- & $+0.343$ (0.228; 39) & $+0.240$ (0.258; 33) \\
+\bottomrule
+\end{tabular}
+\vspace{2pt}
+\parbox{\textwidth}{\scriptsize $^*$Qwen3.5-9B was fitted only in the $N \in \{20, 50, 100\}$ checkability specification, not the $N \in \{50, 100\}$ curation specification.}
+\end{table}
+
+\section{Complete Quantitative Estimates and Secondary Analyses}
+\label{app:secondary}
+
+This appendix provides the full arm-by-arm numerical estimates backing Sections~\ref{sec:res1}--\ref{sec:res4}, followed by four secondary studies that test the robustness and boundaries of our main conclusions.
+
+\subsection{Complete Arm-by-Arm Estimates}
+
+Table~\ref{tab:full_estimates} compiles every arm-level estimate, standard error, and run-level cluster bootstrap $95\%$ confidence interval summarized in the main text.
+
+\begin{table}[ht]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\caption{Complete arm-by-arm quantitative estimates backing Sections~\ref{sec:res1}--\ref{sec:res4}. Near-tie lifts and replay feedback report run-level cluster bootstrap $95\%$ CIs ($1{,}000$ draws); AngleMin $\kappa$ and DELVE $\omega^2$ report mean (unbiased sample SD). Main-text inference uses the whole-run bootstrap intervals.}
+\label{tab:full_estimates}
+\begin{tabularx}{\textwidth}{@{}llX@{}}
+\toprule
+Section & Analysis & Complete verified estimates (model, $N$, runs) \\
+\midrule
+3.1 & Unsharded vs.\ off & Qwen unsharded ($4,2,5,1$ runs) vs.\ store-off ($1$/size): $0.13$ vs.\ $0.10$ ($N=16$), $0.19$ vs.\ $0.25$ ($32$), $0.33$ vs.\ $0.31$ ($64$), $0.39$ vs.\ $0.36$ ($128$). Silo II-11 Qwen shared: $0.66$ ($N=20$, $5$), $0.23$ ($50$, $3$), $0.15$ ($100$, $2$); Opus: $0.95$--$0.99$ ($1,3,3$). \\
+3.2 & Digest curation & Audit $N=64$ digest true$-$planted log-odds (display-clustered s.e.): Qwen $-0.263$ ($0.095$, $5$), Opus $-0.303$ ($0.163$, $3$), Hydrogen $-0.270$ ($0.142$, $3$); resampling whole runs ($1{,}000$ draws) gives $[-0.34, -0.17]$, $[-0.47, -0.10]$, and $[-0.53, -0.14]$, and for right minus false reports $[-0.58, 0.27]$, $[-0.12, 0.06]$, and $[-0.33, 0.11]$. Report vs.\ digest odds: $2.4\times$ Qwen, $23.5\times$ Opus, $26.6\times$ Hydrogen. \\
+3.2 & Vote budget AUC & Sharded Qwen digest AUC $0.465, 0.475, 0.487, 0.496$ ($N=16..128$); Opus $0.461$, Hydrogen $0.491$ ($N=64$). \\
+3.3 & Near-tie cutoff & Audit $N=64$: Opus $+0.0334$ $[+0.0243, +0.0455]$ ($3$), Qwen $+0.0161$ $[+0.0042, +0.0312]$ ($5$), Hydrogen $+0.0140$ $[+0.0065, +0.0233]$ ($3$), Qwen $\alpha=0$ $+0.0046$ ($5$; $+0.18$ SD prior-showing imbalance). Audit Qwen $N=128$: $+0.0040$ $[-0.0016, +0.0096]$ ($5$). Clean Silo (4 cases): Qwen $+0.0802$ $[+0.0514, +0.1174]$ ($83$), Opus $+0.0491$ $[+0.0131, +0.1136]$ ($27$). Within-page $N=64$: Qwen $+0.0011$, Hydrogen $+0.0063$, Opus $+0.0075$ $[+0.0024, +0.0171]$. \\
+3.3 & Replay & Audit $N=64, 128$ bought showings / feedback (cites/cite): Qwen $N=64$: $22.2$ / $0.36$ $[0.10, 0.64]$; Qwen $N=128$: $24.4$ / $0.10$ $[-0.04, 0.26]$; Opus: $11.1$ / $0.37$ $[0.25, 0.61]$; Hydrogen: $4.1$ / $0.06$ $[0.03, 0.08]$. \\
+3.3 & Unsigned DiD & Against uncited wrong digests, showings/step (pair s.e.; $2{,}000$-draw run CI): Opus $+9.61$ ($2.46$; $[6.6, 14.8]$, $35$ pairs), Qwen $N=128$ $+4.10$ ($1.29$; $[2.5, 5.5]$, $58$), Hydrogen $+2.59$ ($0.62$; $[1.1, 4.8]$, $43$), Qwen $N=64$ $+2.46$ ($0.65$; $[1.6, 3.6]$, $56$), Qwen $\alpha=0$ $+0.01$ ($0.07$; $[-0.12, 0.13]$, $59$). Against other cited wrong digests (run CI): Qwen $+0.43$ $[-2.6, 2.2]$, Opus $+1.62$ $[-8.2, 8.5]$, Hydrogen $-6.01$ $[-12.9, -0.9]$. \\
+3.4 & AngleMin / Mixed & AngleMin $\kappa$: Qwen $-0.004$ ($N=16$, $5$), $0.048$ ($32$, $3$), $0.378$ ($0.107$; $64$, $5$), $0.500$ ($0.098$; $128$, $5$), $0.640$ ($0.064$; $\alpha=0$, $128$, $2$), $-0.009$ ($0.032$; unsharded, $64$, $5$); Opus $0.119$ ($0.061$, $3$); Hydrogen $0.107$ ($0.049$, $3$; neighbor vote $-0.004$). Mixed-SCORE topics ($6$): $\ell_1$ $0.632$--$0.970$ vs.\ null $1.179$--$1.240$ ($p=0.001$ each; purer for pure in $5/6$). \\
+3.4 & SgnQ / DELVE & Bernoulli SgnQ (all $114$ Qwen runs: $20/114$; the $59$ at $N \ge 50$: $17/59$): $9/24$ I-03, $6/25$ I-01, $2/2$ III-23, $0/4$ II-11, $0/4$ III-21; exposure-conditioned I-01/I-03: $15/49 \to 9/49$ (shown pairs) $\to 7/49$ (counts). DELVE $\omega^2$ (Qwen): $0.115$ ($0.043$, $N=16$), $0.139$ ($0.015$, $32$), $0.183$ ($0.022$, $64$), $0.185$ ($0.028$, $128$), $0.158$ ($0.018$, $\alpha=0$, $64$). \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{PhantomWiki: Unsharded Multi-Hop Cross-Check}
+
+Both primary tasks in the main report impose hard data partitions (our $S = 8$ sharding rule on the audit, and private numerical slices on Silo-Bench). A natural objection is that design-driven community structure and weak curation might be artifacts of hard partitioning. To test whether both phenomena persist when every agent can read the entire corpus, we ran three $N = 64$ shared-store runs (two Qwen3.8-27B seeds and one Opus 5.5 seed) on PhantomWiki \citep{gong2025phantomwiki}. Every agent has access to the same synthetic genealogical family-tree wiki and receives the same $100$ multi-hop questions, differing only in a soft starting-question prompt (\texttt{Start with Q<k>}). Because each $N = 64$ run is expensive and lacks a boost-off ($\alpha = 0$) control, we treat these three runs as a targeted cross-task robustness check rather than a third primary task.
+
+Even without hard sharding, both headline conclusions reproduce. First, agent-level specialization follows the soft starting assignment closely: among agents whose starting question names a specific family, that family accounts for the plurality of published messages for $31/38$ ($82\%$) and $24/32$ ($75\%$) Qwen agents and $34/36$ ($94\%$) Opus agents, compared with $11\%$--$18\%$ under shuffled starts ($p = 0.0002$ each). Borderline SgnQ one-community rejections in Qwen ($p = 0.056$ and $0.040$, only one below $0.05$; Opus $p = 0.53$) vanish once the null conditions on start family ($p = 0.30$ and $0.09$), logged exposure ($p = 0.13$ and $0.14$), or both ($p = 0.33$ and $0.17$).
+
+Second, at the message level, agents actively reuse same-family facts across different questions among candidates shown to them (Mantel--Haenszel log-odds $2.81$ [s.e.\ $0.34$, $103$ citations] and $5.75$ [$0.81$, $79$ citations] for Qwen; $3.23$ [$0.98$, resting on just $16$ citations] for Opus, across the $42\%$--$51\%$ of citations falling in logged choice sets), confirming that the store still works well as a communication channel. Yet within final answers, where verifying a claim requires multi-hop traversal rather than immediate local checking, right-over-wrong curation again sits at zero ($-0.07$ [s.e.\ $0.15$] and $+0.04$ [$0.10$] for Qwen; $-0.05$ [$0.12$] for Opus), matching the within-arrival-fifth citation-count AUC ($0.48$, $0.40$, and $0.49$).
+
+\subsection{Signed Citations and Counterfactual Ranking Replay}
+
+Section~\ref{sec:res3} established that unsigned refutations push wrong audit digests higher in search, raising a practical architectural question: can we fix this simply by parsing natural-language refutation cues from message text, or does the store need explicit structured citation signs (\texttt{supports} versus \texttt{contradicts})? To test this, we first classified citations across all five labelled Silo-Bench cases (including III-21) at $N \ge 5$ for all five models using explicit lexical cues around each mention. Explicit corrections turn out to be rare ($0.0\%$--$0.9\%$ of citations, while $46\%$--$78\%$ consolidate and $17\%$--$49\%$ extend). Although lexical correction cues are reasonably precise on Silo-Bench ($26\%$ point at truly wrong messages for Qwen3.8-27B against a $4.7\%$ base rate, $n = 429$), their recall is only $2\%$. Consistent with unsigned edges, the $47$ truly wrong Qwen3.8-27B messages that received an explicit text correction were cited $255$ times before first correction and $318$ times afterwards, with $32\%$ of post-correction citations still supporting them.
+
+We then replayed every logged search page under fixed citations (a first-order mechanical estimate holding the top-$16$ candidate window fixed, exact in $99\%$--$100\%$ of searches for all signed rules) to estimate what a signed store could achieve without closed-loop compounding. On the sharded audit, an oracle signed rule (applying a separate negative weight update whenever a right message cites a wrong message) cuts wrong messages' search showings by $72.5\%$ for Qwen $N = 64$ ($5$ runs), $67.6\%$ for Qwen $N = 128$ ($5$ runs), $76.4\%$ for Opus $N = 64$ ($3$ runs), and $51.5\%$ for Hydrogen $N = 64$ ($3$ runs). These reductions approach the perfect-moderator ceilings (under which wrong messages never gain positive weight) of $-79.2\%$, $-81.9\%$, $-80.1\%$, and $-55.8\%$, while lifting right showings by $+8.0\%$ to $+28.4\%$. On the four clean Silo-Bench cases excluding III-21 ($N \in \{20, 50, 100\}$), oracle signing removes $22\%$ ($[-30\%, -14\%]$, $83$ runs) of wrong showings for Qwen3.8-27B, $52\%$ ($[-71\%, -20\%]$, $27$ runs) for Opus 5.5, $17\%$ ($[-28\%, -7\%]$, $33$ runs) for Qwen3.5-9B, and only $3\%$ ($[-9\%, 0\%]$, $31$ runs) for gpt-oss-120b, whose errors are rarely cited by right messages.
+
+By contrast, signing automatically via free-text lexical cues fails on both benchmarks. On the audit, free-text signing moves wrong showings by only $-4.3\%$ to $+5.9\%$, because contradiction reports use refutation vocabulary while simultaneously citing both the true snippet and the planted snippet. On clean Silo-Bench, free-text signing moves wrong showings by only $-1\%$ to $+3\%$ because explicit lexical corrections have only $2\%$ recall. In this sense, parsing text after the fact does not fix unsigned weights; any effective signed mechanism requires explicit per-edge signs declared at publish time (and remains subject to mis-signing risk on weaker models).
+
+\subsection{Network Growth, Reasoning Depth, and Katz Link Prediction}
+
+Three targeted structural diagnostics probe how the static network regimes in Section~\ref{sec:res4} form over time, whether scaling deepens multi-step reasoning, and how much link structure is explained by explicit design features:
+\begin{itemize}
+  \item \textbf{Temporal assembly of network regimes.} To check whether frontier hub-and-authority structure exists from step 1 or assembles gradually, we track cumulative snapshots at $10\%$--$100\%$ of steps on the sharded audit ($N = 64$: $5$ Qwen, $3$ Opus, $3$ Hydrogen runs). Qwen's within-shard clustering emerges immediately ($41\%$ within-shard already at $10\%$ of steps), whereas Opus 5.5 and Hydrogen's single-core authority structure assembles only after mid-run as contradiction reports accumulate, with rank-one energy ($\sigma_1^2 / \sum_k \sigma_k^2$ of $W$) staying flat at $0.24$--$0.34$ until $40\%$ of steps before climbing to $0.56$--$0.60$.
+  \item \textbf{DAG width versus reasoning depth.} To test whether larger swarms build deeper multi-step reasoning chains or merely wider parallel breadth, we compare maximum citation-chain length (DAG height) against maximum messages at one depth (DAG width). Scaling sharded Qwen across $N = 16, 32, 64, 128$ ($5, 3, 5, 5$ runs) lifts height only from $4.0$ to $5.4$ while width expands from $620$ to $3{,}420$ messages (Opus reaches height $9.0$ across $3$ runs at $N = 64$). On Silo-Bench II-11, wrong final answers rest on deeper citation chains than right ones for Qwen3.8-27B ($+7.1$ messages across $3$ runs at $N = 50$ and $+8.8$ across $2$ runs at $N = 100$), consistent with arithmetic error accumulation along long partial-sum chains.
+  \item \textbf{Parametric dyadic models versus nonparametric Katz similarity.} To quantify how much citation-link structure is captured by explicit design and history covariates versus nonparametric graph proximity, we compare our non-collinear parametric dyadic models (Section~\ref{sec:tools}) against Katz link prediction on held-out dyad ROC-AUC. The parametric model wins across every sharded audit arm ($0.825$ versus $0.782$ for Qwen $N = 64$, $5$ runs; $0.855$ versus $0.820$ for Qwen $N = 128$, $5$ runs; $0.777$ versus $0.751$ for Qwen $\alpha = 0$ $N = 64$, $5$ runs; $0.854$ versus $0.793$ for Opus $N = 64$, $3$ runs; $0.879$ versus $0.803$ for Hydrogen $N = 64$, $3$ runs). Nonparametric Katz wins only on unsharded Qwen ($0.866$ versus $0.731$, $5$ runs), where agents cluster by documentation project rather than design shards.
+\end{itemize}
+
+\subsection{Text Signals of Correctness via Higher Criticism}
+
+Because raw peer citations do not reliably separate right from wrong claims on uncheckable tasks or across weaker models, we ask whether message text itself carries lexical cues of accuracy that a ranking rule could exploit. Applying Higher Criticism word selection \citep{donoho2004higher} to alphabetic words centered within model and case across Silo-Bench combined claims ($11{,}147$ right and $4{,}997$ wrong across five models, preventing numbers, length, or case names from leaking labels) yields $\mathrm{HC}^+ = 55.7$ against a $95$th within-stratum permutation percentile of $-0.3$ and selects $61$ words. Wrong claims disproportionately hedge (``estimate,'' ``about,'' ``approximate,'' ``not''). Re-selecting words by $\mathrm{HC}^+$ strictly on the training runs of each fold separates right from wrong claims with held-out ROC-AUC $0.64$ across runs ($0.62$--$0.68$ over eight random splits) and $0.65$ across held-out cases.
+
+\section{Statistical Formulations, Assumption Diagnostics, and Reproducibility}
+\label{app:diagnostics}
+
+This appendix records exact estimator specifications, documents calibration and multiplicity diagnostics supporting the main analysis, and maps every figure and table to its deterministic reproduction script.
+
+\subsection{Estimator Specifications, Weight Verification, and Tuning Constants}
+
+\paragraph{Exact weight-replay verification.}
+Replaying Equation~\eqref{eq:rank} from \texttt{messages.jsonl} alone reproduces every logged weight to machine precision across all $2{,}448{,}403$ audit weights ($72$ shared-store runs) and $911{,}039$ Silo-Bench weights, confirming that the logged weights follow Equation~\eqref{eq:rank} exactly.
+
+\paragraph{Breslow conditional logit and near-tie diagnostics.}
+The display-stratified Breslow conditional logit in Section~\ref{sec:tools} models the probability of citing candidate $j$ from a publish's prior display $D$ as $P(\text{cite } j \mid D) = \exp(x_j^\top \beta) / \sum_{\ell \in D} \exp(x_\ell^\top \beta)$ (using Breslow's tie approximation for multi-citation publishes), controlling for eleven covariates: display rank, prior showings, prior visits, BM25 relevance, prior citations, visible citers, message age, token length, message kind, documentation project, and shard, with ridge penalty $10^{-2}$ and exact display-clustered sandwich standard errors. Intervals reported in the main text come from whole-run cluster bootstrap rather than display-clustered SEs. In the local near-tie design, pairs of adjacent messages in the same search with $|\Delta \operatorname{score}| < 0.01$ (excluding already-cited candidates) balance within $\pm 0.02$ SD on message covariates and $\pm 0.05$ SD on agent prior showings across the rank-8/rank-9 cutoff on all arms except boost-off Qwen ($+0.18$ SD prior-showing imbalance), and point estimates remain stable across bandwidths $h \in [0.002, 0.05]$ (with Qwen $N = 128$ reaching $+0.008$ to $+0.012$ at wider bandwidths).
+
+\paragraph{Spectral, goodness-of-fit, and dyadic tuning constants.}
+For spectral clustering, semi-supervised recovery, and mixed membership, we clip SCORE ratios at $\pm\log N$ (preventing extreme low-degree nodes from distorting $k$-means across $10$ restarts), evaluate AngleMin by revealing $30\%$ of agent labels over $200$ random draws per run and reporting $\kappa = (\text{accuracy} - \text{null}) / (1 - \text{null})$ against a shuffled-label null, run Mixed-SCORE Successive Projection on lifted rows $(1, \hat r_i)$ with $K!$ alignment re-optimized per permutation draw ($1{,}000$ draws, keeping the null label-invariant), and cap the vocabulary for SCORE with node attributes \citep{ji2016coauthorship} at $1{,}500$ terms ($\text{min\_df} = 2$) with variance-equalizing $\tau$. For SgnQ network testing, we fit the design- and exposure-adjusted null $\mathbb{E}[W_{ab}] = u_a v_b B_{g(a)g(b)} E_{ab}$ by Poisson iterative proportional fitting ($300$ draws; reducing to the standard one-community null with one block and no exposure term) and ridge logistic regression ($2{,}000$ draws, penalty $10^{-3}$) alongside plug-in directed $\beta$-model Bernoulli calibration $p_{ab} = x_a y_b / (1 + x_a y_b)$ \citep{yan2016directed}. For dyadic prediction and matching, we use ridge penalties $C = 50$ for five-fold parametric dyad CV and $0.05$ for directed $p_1$ node effects, Katz attenuation $\beta = 0.5 / \lambda_1(A^{\mathrm{bin}}_{\mathrm{train}})$, and $\ell_1$ nearest-neighbor matching on standardized age, pre-period exposure, and prior citations for matched difference-in-differences.
+
+Why does $A^{\mathrm{sym}} = W + W^\top$ exhibit a large negative second eigenvalue on frontier audit runs? Under a rank-one directed degree model $M = u v^\top$ where outgoing activity $u \in \mathbb{R}_+^N$ and incoming authority $v \in \mathbb{R}_+^N$ are not parallel, the symmetrized expectation $\Omega = u v^\top + v u^\top$ has rank two with exact nonzero eigenvalues
+\[
+\lambda_1(\Omega) = u^\top v + \|u\|\|v\| > 0, \qquad \lambda_2(\Omega) = u^\top v - \|u\|\|v\| < 0,
+\]
+and corresponding second eigenvector proportional to $u/\|u\| - v/\|v\|$. By Cauchy--Schwarz, $\lambda_2 < 0$ holds whenever $u$ and $v$ are not parallel; what uncorrelated or negatively correlated sending and receiving explains is why $|\lambda_2 / \lambda_1|$ becomes large (reaching $0.32$--$0.45$ on frontier runs), so that selecting eigenvectors by absolute value (standard SCORE) isolates the sender-minus-receiver authority mode while selecting the algebraically largest eigenvalues skips $\lambda_2$ entirely.
+
+\subsection{Calibration, Multiplicity, and Assumption Diagnostics}
+
+\paragraph{Discrete Higher Criticism calibration.}
+To test whether a sparse minority of expert curator agents distinguishes right from wrong claims even when swarm-average curation is weak, we applied Higher Criticism ($\text{HC}^+$, $\alpha_0 = 1/2$; \citealp{donoho2004higher}) to per-agent efficient-score normal $p$-values. Against a finite-sample $\mathrm{Uniform}(0,1)$ null ($2{,}000$ draws), $\text{HC}^+$ loses size control severely when agents see few informative displays: because the median agent has only $1$--$2$ displays containing both a right and wrong candidate, per-agent curation statistics $z_a$ are highly discrete and their normal $p$-values pile onto coarse atoms rather than $\mathrm{Uniform}(0,1)$. On Silo-Bench at $N \in \{50, 100\}$, $\mathrm{Uniform}(0,1)$ $\text{HC}^+$ falsely rejects in all three tested models (Qwen3.8-27B, $2{,}271$ agents; Opus 5.5, $801$; gpt-oss-120b, $939$; uniform $p \le 0.003$ and $< 0.001$), whereas a within-run permutation null ($500$ draws) restores calibrated non-rejection ($p = 0.81$--$0.99$).
+
+\paragraph{Multiple testing screen.}
+To assess multiplicity across our tables, we collected $323$ recomputable tests (two-sided normal $p$-values from estimate over SE, or permutation $p$-values where available) into nine post-hoc families (exposure effects, choice-model covariates, right-minus-wrong contrasts, checkability, per-agent traits, per-agent measures, early features, curator Higher Criticism, and text Higher Criticism). Within families at $q = 0.05$, Benjamini--Hochberg retains $53/108$ exposure tests ($42/108$ under Benjamini--Yekutieli), $2/11$ right-minus-wrong contrasts, and $3/12$ checkability contrasts, whereas $0/14$ curator tests and $2/30$ trait tests survive ($0/30$ under Benjamini--Yekutieli). Because families were formed post hoc and many underlying SEs cluster by display rather than by run, we use this procedure as an exploratory screen and base primary Silo-Bench curation conclusions on the whole-run bootstrap intervals in Table~\ref{tab:curation}.
+
+\paragraph{Within-passage DELVE independence diagnostic.}
+A natural first test of whether agents diverge in how they summarize evidence is to stratify DELVE \citep{cai2024delve} within source snippet (comparing digests of the exact same documentation passage). However, this specification violates DELVE's multinomial independence diagnostic severely (values between $-95$ and $-21$ across arms; $-49.5$ on sharded Qwen $N = 64$), because agents paraphrasing the same passage create heavy cross-word correlation. Stratifying contradiction reports within contradiction pair instead removes this paraphrasing artifact and yields $\omega^2$ estimates comparable across $N$.
+
+\subsection{Deterministic Reproducibility Map}
+
+{\sloppy All code, archived run records, and analysis scripts are publicly available at \url{https://github.com/diegolgg/scaledupMAS}. Runs use default sampling temperature $1.0$, with exact model identifiers, decoding parameters, and per-run configurations logged in the archived run metadata and \texttt{report/PROVENANCE.md}. Every number, table, and figure in this report is reproduced deterministically from archived run records (zero LLM calls) via the scripts in \texttt{scripts/}: \texttt{pool\_audit\_runs.sh}, \texttt{report\_verify.py}, \texttt{findings.py}, \texttt{lock\_in.py}, \texttt{boost\_quality.py}, \texttt{vote\_budget.py}, \texttt{detectability.py}, \texttt{shard\_recovery.py}, \texttt{topic\_memberships.py}, \texttt{agent\_roles.py}, \texttt{residual\_structure.py}, \texttt{assumption\_checks.py}, \texttt{text\_vs\_citation.py}, \texttt{make\_report\_figures.py}, and secondary-analysis scripts \texttt{pw\_structure.py}, \texttt{signed\_citations.py}, \texttt{ranking\_replay.py}, \texttt{network\_growth.py}, \texttt{reasoning\_depth.py}, \texttt{curation\_hc.py}, \texttt{position\_causal.py}, and the whole-run bootstrap scripts \texttt{report\_v2/audit\_boot.py} and \texttt{report\_v2/did\_boot.py}. A complete number-by-number mapping to exact commands and output logs is maintained in \texttt{report/PROVENANCE.md}.\par}

@@ -1,0 +1,58 @@
+\documentclass{article}
+
+\usepackage[final]{neurips_2021}
+\AtBeginDocument{
+  \newgeometry{
+    textheight=9.2in,
+    textwidth=6.2in,
+    top=0.9in,
+    headheight=12pt,
+    headsep=25pt,
+    footskip=30pt
+  }
+}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{graphicx}
+\usepackage{microtype}
+\usepackage{xcolor}
+\usepackage[colorlinks=true,linkcolor=blue!55!black,citecolor=blue!55!black,urlcolor=blue!55!black]{hyperref}
+\usepackage{enumitem}
+\usepackage{caption}
+
+\captionsetup{font=small,labelfont=bf}
+\setlist{itemsep=1.5pt,topsep=2pt,leftmargin=1.5em}
+\setlength{\parskip}{3.5pt}
+\raggedbottom
+
+\title{ScaledupMAS: Statistical Evaluation of Citation-Based Coordination in Large-Scale Multi-Agent Systems}
+
+\author{
+  Diego Luca Gonzalez Gauss, Lucas Heneveld, Enrico Yao-Bate, Anthony Zhu \\
+  Department of Statistics, Harvard University \\
+}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+Multi-agent systems built on large language models tend to degrade as the number of agents $N$ grows, since adding agents floods each agent's context with peer outputs, buries useful intermediate work in noise, and turns central coordinators into fragile bottlenecks. ScaleMAS is a recent substrate-centric architecture in which asynchronous agents communicate solely through a shared store of citation-linked notes. Rather than reading every peer's output, each agent queries the store and sees at most $k = 8$ results ranked by text match plus a decaying citation weight. The idea is that bounded search keeps per-agent reading fixed as $N$ grows, while peer citations act as a decentralized signal of quality. We evaluate this mechanism statistically up to $N = 128$ agents across stronger open and frontier models on $76$ runs of a rebuilt $67$-pair contradiction audit, $646$ runs on Silo-Bench ($N = 2$--$100$), and three $N = 64$ runs on PhantomWiki. To our knowledge, this is the first systematic statistical and network-level audit of ScaleMAS beyond its $N = 16$ main benchmarks and single-model scaling sweeps. Logging every search page alongside every citation to separate visibility from agent choice, we find that bounded search connects dispersed evidence reliably, yet peer citations favor right claims only on the checkable task, and reliably only for Qwen3.8-27B. Where claims cannot be checked locally, the citation boost crowds search onto a narrow subset of already-found pairs without improving accuracy, and because citations carry no sign, citing a wrong message to refute it increases its visibility just as an endorsement does. Finally, network analysis of the resulting citation graphs reveals that models organize in distinct ways (from shard-bound clusters in open models to single-core hub-and-authority structures in frontier models), while showing that endogenous, machine-generated citation graphs break standard spectral and goodness-of-fit defaults developed for human citation networks.
+\end{abstract}
+
+\input{01_intro}
+\input{02_methods}
+\input{03_results}
+\input{04_discussion}
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+\clearpage
+\appendix
+\input{05_appendix}
+
+\end{document}

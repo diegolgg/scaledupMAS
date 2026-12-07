@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ScaledupMAS: Statistical Evaluation of Citation-Based Coordination in Large-Scale Multi-Agent Systems</title>
+<meta name="description" content="A statistical evaluation of ScaleMAS's citation-ranked message store with up to 128 LLM agents. STAT 236, Harvard, Fall 2026.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<nav><div class="wrap"><a class="brand" href="#">ScaledupMAS</a><a href="#abstract">Abstract</a><a href="#method">Method</a><a href="#findings">Findings</a><a href="#runs">Runs</a><a href="#bibtex">BibTeX</a></div></nav>
+<main>
+<section class="hero"><div class="wrap">
+  <header>
+    <h1>ScaledupMAS: Statistical Evaluation of Citation-Based Coordination in Large-Scale Multi-Agent Systems</h1>
+    <p class="authors"><span>Diego Luca Gonzalez Gauss</span><span>Lucas Heneveld</span><span>Enrico Yao-Bate</span><span>Anthony Zhu</span></p>
+    <p class="affil">Department of Statistics, Harvard University</p>
+    <p class="venue">STAT 236 Final Project, Fall 2026</p>
+    <div class="links"><a href="paper.pdf">Paper</a><a href="https://github.com/diegolgg/scaledupMAS">Code</a><a href="https://huggingface.co/datasets/scaledupmas-236/scaledupmas-runs">Runs</a><a class="alt" href="explore/index.html">Run visualizer</a></div>
+    <p class="tldr"><span class="tag">TL;DR</span>Bounded search <span class="b">succeeds as a communication channel</span>, yet peer citations <span class="a">track correctness only when readers can verify claims locally</span>.</p>
+  </header>
+  <figure class="card" id="rv" aria-label="Replay of two real runs">
+    <div class="sim-flag">Simulated preview: the real runs load once their network files are in featured/.</div>
+    <div class="rv-bar">
+      <div><span class="ctl-lab">View</span><div class="seg"><button data-view="net" aria-pressed="true">Network</button><button data-view="time" aria-pressed="false">Timeline</button></div></div>
+      <div><span class="ctl-lab">Colour by</span><div class="seg"><button data-colour="shard">Shard</button><button data-colour="right">Correct?</button><button data-colour="claim">Message kind</button></div></div>
+      <div class="rv-tabs"><span class="ctl-lab">Run</span><div class="seg"><button data-show="0" aria-pressed="true">Qwen</button><button data-show="1" aria-pressed="false">Opus</button></div></div>
+      <div class="grow"><button class="vbtn primary" id="rv-play">Play</button><input type="range" id="rv-slider" min="0" max="1" value="0" aria-label="Step of the run"><span id="rv-step"></span></div>
+    </div>
+    <div class="rv-grid" id="rv-grid"></div>
+    <div class="rv-legend" id="rv-legend"></div>
+    <figcaption>Two 64-agent runs on the sharded contradiction audit, replayed step by step. Each node is an agent; each edge, a cross-author citation. <b>Qwen3.8-27B</b> cites within its shard; <b>Claude Opus 5.5</b> builds one core around its reports.</figcaption>
+  </figure>
+</div></section>
+
+<section id="abstract"><div class="wrap">
+  <div class="head"><h2>Abstract</h2></div>
+  <p class="narrow">Multi-agent systems built on large language models tend to degrade as the number of agents <i>N</i> grows, since adding agents floods each agent's context with peer outputs, buries useful intermediate work in noise, and turns central coordinators into fragile bottlenecks. ScaleMAS is a recent substrate-centric architecture in which asynchronous agents communicate solely through a shared store of citation-linked notes. Rather than reading every peer's output, each agent queries the store and sees at most <i>k</i> = 8 results ranked by text match plus a decaying citation weight. The idea is that bounded search keeps per-agent reading fixed as <i>N</i> grows, while peer citations act as a decentralized signal of quality. We evaluate this mechanism statistically up to <i>N</i> = 128 agents across stronger open and frontier models on 76 runs of a rebuilt 67-pair contradiction audit, 646 runs on Silo-Bench (<i>N</i> = 2–100), and three <i>N</i> = 64 runs on PhantomWiki. To our knowledge, this is the first systematic statistical and network-level audit of ScaleMAS beyond its <i>N</i> = 16 main benchmarks and single-model scaling sweeps. Logging every search page alongside every citation to separate visibility from agent choice, we find that bounded search connects dispersed evidence reliably, yet peer citations favor right claims only on the checkable task, and reliably only for Qwen3.8-27B. Where claims cannot be checked locally, the citation boost crowds search onto a narrow subset of already-found pairs without improving accuracy, and because citations carry no sign, citing a wrong message to refute it increases its visibility just as an endorsement does. Finally, network analysis of the resulting citation graphs reveals that models organize in distinct ways (from shard-bound clusters in open models to single-core hub-and-authority structures in frontier models), while showing that endogenous, machine-generated citation graphs break standard spectral and goodness-of-fit defaults developed for human citation networks.</p>
+</div></section>
+
+<section id="method"><div class="wrap">
+  <div class="head"><h2>Method</h2><p>The ScaleMAS store, unchanged, with every search page logged.</p></div>
+  <figure class="card">
+    <div class="demo">
+      <div class="stage">
+        <div class="keyrow"><span><i style="background:var(--accent)"></i>Right</span><span><i style="background:var(--wrong)"></i>Wrong</span><span>Small: digest</span><span>Large: report</span><span>Size: citations</span></div>
+        <div class="cv"><canvas id="cv" role="img" aria-label="Simulated message store: messages by topic and time, sized by citations"></canvas></div>
+        <div class="axis"><span>Step 0</span><span class="axmid">Rows are topics; messages appear left to right as they are published.</span><span>Step 160</span></div>
+      </div>
+      <div class="side">
+        <div><span class="ctl-lab" id="l-boost">Citation boost</span><div class="seg" role="group" aria-labelledby="l-boost"><button id="b-on" aria-pressed="true">α = 0.3</button><button id="b-off" aria-pressed="false">α = 0</button></div></div>
+        <div><span class="ctl-lab" id="l-corp">Corpus</span><div class="seg" role="group" aria-labelledby="l-corp"><button id="c-real" aria-pressed="true">Planted</button><button id="c-plac" aria-pressed="false">Placebo</button></div></div>
+        <div class="btns"><button class="vbtn" id="replay">Replay</button><button class="vbtn" id="pause">Pause</button><span id="step">step 0</span></div>
+        <div class="read-out">
+          <div class="ro"><b id="o-top">0%</b><div>of citations to the top 1% of messages</div><small>Real Qwen runs: 41–43% boost on, 27–33% off</small></div>
+          <div class="ro"><b id="o-slots">0%</b><div>of search slots to the 5 most cited</div><small>Real runs: 12–14% boost on, 1.3% off</small></div>
+          <div class="ro"><b id="o-right">0%</b><div>of citations to right messages</div><small id="o-rightsub">Right messages: 0% of the store</small></div>
+        </div>
+      </div>
+    </div>
+    <figcaption>The ScaleMAS ranking rule on a simulated store (not run data). The two switches mirror our boost-off and placebo controls.</figcaption>
+  </figure>
+  <div class="when">
+    <div><h3>The store:</h3><ul>
+      <li>Agents publish messages m = (u, a, r, R) citing earlier messages.</li>
+      <li>Search returns at most k = 8, ranked by s<sub>m</sub> + BM25 relevance.</li>
+      <li>Each citation: s<sub>m</sub> ← s<sub>m</sub> + α(1 − s<sub>m</sub>), α = 0.3. Each step: s<sub>m</sub> ← γs<sub>m</sub>, γ = 0.98.</li>
+      <li>Authors and weights are hidden from agents.</li></ul></div>
+    <div><h3>What we log:</h3><ul>
+      <li>Every search page shown to every agent, plus the next eight runners-up.</li>
+      <li>Citations factor into exposure and choice: d<sub>j</sub> = e<sub>j</sub> r<sub>j</sub>.</li>
+      <li>Replaying the rule reproduces every logged weight to machine precision.</li></ul></div>
+    <div><h3>Tasks:</h3><ul>
+      <li>Rebuilt contradiction audit: 67 pairs, 1,072 snippets, 76 runs, N = 16–128.</li>
+      <li>Silo-Bench: 646 shared-store runs, N = 2–100.</li>
+      <li>PhantomWiki: 3 runs at N = 64.</li>
+      <li>Judge-free labels from each message's references.</li></ul></div>
+  </div>
+</div></section>
+
+<section id="findings"><div class="wrap">
+  <div class="head"><h2>Search finds the evidence; judging it is the hard part</h2><p>With 64 or more agents, search shows both halves of 88–100% of the planted contradictions to the same agent. Most misses happen after that, when the agent doesn't recognise the pair.</p></div>
+  <figure class="card"><img class="w80" src="figs/fig1a.png" alt="Audit discovery funnel: share of planted pairs found, met but not reported, and never met, by model and N" width="1462" height="530">
+    <figcaption>Audit discovery funnel (S = 8; N and runs in parentheses). Given a meeting at N = 64, Opus reports 42% of pairs, Hydrogen 38%, Qwen 18%.</figcaption></figure>
+</div></section>
+
+<section><div class="wrap">
+  <div class="head"><h2>Citations favour right answers only when agents can check them</h2><p>Only one model, on the task where agents can verify claims against their own data, cites right messages over wrong ones. Elsewhere, ranking by citations narrows what search shows without improving answers.</p></div>
+  <div class="card pair">
+    <figure><img src="figs/fig1b.png" alt="Boost dose-response: effective pairs in search fall from 41.2 to 8.7 as citation weight persists longer, while slots on found pairs rise from 22% to 57%" width="1234" height="688">
+      <figcaption>Sharded Qwen3.8-27B, N = 64, 14 runs: longer-lived weights shrink effective pairs in search from 41.2 to 8.7 without raising score.</figcaption></figure>
+    <figure><div class="tw"><table>
+      <caption>Preference for citing a right message over a wrong one shown beside it (log-odds; above 0 favours right)</caption>
+      <thead><tr><th>Model (runs)</th><th>R − W</th></tr></thead>
+      <tbody>
+        <tr class="grp"><td colspan="2">Audit, N = 64 (95% CI)</td></tr>
+        <tr><td>Qwen3.8-27B (5)</td><td>−0.02 [−0.58, 0.27]</td></tr>
+        <tr><td>Opus 5.5 (3)</td><td>+0.01 [−0.12, 0.06]</td></tr>
+        <tr><td>Hydrogen (3)</td><td>−0.14 [−0.33, 0.11]</td></tr>
+        <tr class="grp"><td colspan="2">Silo-Bench, N ∈ {50, 100} (95% CI)</td></tr>
+        <tr><td>Qwen3.8-27B (56)</td><td class="hi">+0.42 [0.24, 0.64]</td></tr>
+        <tr><td>Opus 5.5 (23)</td><td>+0.12 [−0.42, 0.66]</td></tr>
+        <tr><td>gpt-oss-120b (20)</td><td>+0.12 [−0.52, 0.80]</td></tr>
+      </tbody></table></div>
+      <figcaption>Display-stratified conditional logit, with 95% whole-run bootstrap intervals (1,000 resamples for the audit, 200 for Silo-Bench). Silo-Bench excludes II-17 and III-21.</figcaption></figure>
+  </div>
+</div></section>
+
+<section><div class="wrap">
+  <div class="head"><h2>Being seen drives citations, and corrections backfire</h2><p>A message that just makes the top 8 search results gets cited more than one that just misses; its place on the page barely matters. A citation can't say "this is wrong", so citing a wrong message to correct it makes it easier to find.</p></div>
+  <figure class="card"><img src="figs/fig2.png" alt="(a) Near-tie causal exposure effects at the rank-8 cutoff and within the page. (b) Visibility lift after a wrong audit digest is corrected" width="2764" height="826">
+    <figcaption>(a) Near-tie effects (|Δscore| &lt; 0.01, run-bootstrap 95% CIs): the lift sits at the rank 8/9 cutoff (blue), not within-page order (red). (b) Correcting a wrong audit digest raises its visibility; turning the boost off removes the lift.</figcaption></figure>
+</div></section>
+
+<section><div class="wrap">
+  <div class="head"><h2>Models organise differently, and standard network tests can mislead</h2><p>The open model clusters around the data each agent was given; frontier models build one hub around a few key reports. Off-the-shelf network tests give wrong answers unless their default assumptions are checked.</p></div>
+  <div class="tabs" role="tablist" aria-label="Network structure figures"><button role="tab" aria-selected="true" data-tab="f4-spec">Finding the groups</button><button role="tab" aria-selected="false" data-tab="f4-ladder">Checking the tests</button></div>
+  <figure class="card" id="f4-spec" role="tabpanel"><img src="figs/fig3.png" alt="(a) SCORE shard recovery against fitted block-model SNR across 35 runs. (b) Citations carry shards, text carries project" width="2841" height="847">
+    <figcaption>(a) SCORE shard recovery tracks block-model SNR across 35 sharded runs (Spearman 0.79). (b) Citations carry shards, text carries project; combining helps only when they align.</figcaption></figure>
+  <figure class="card" id="f4-ladder" role="tabpanel" hidden><img src="figs/fig4.png" alt="(a) Held-out dyad skill of network models over Erdős–Rényi. (b) SgnQ rejection rates under Poisson and Bernoulli nulls" width="2746" height="823">
+    <figcaption>(a) Held-out dyad skill over Erdős–Rényi (five-fold CV). (b) On near-binary Silo-Bench graphs the Poisson null drops SgnQ power to 4–9%; a Bernoulli null restores 37–45%.</figcaption></figure>
+</div></section>
+
+<section id="runs"><div class="wrap">
+  <div class="head"><h2>Runs</h2></div>
+  <div class="links"><a href="explore/index.html">Run visualizer</a><a href="https://huggingface.co/datasets/scaledupmas-236/scaledupmas-runs">Dataset</a><a href="https://github.com/diegolgg/scaledupMAS">Code</a></div>
+  <p class="note">The dataset omits runs outside the paper: BrowseComp-Plus (its questions cannot be released in plain text), early 8-agent trials, and default-effort duplicates.</p>
+</div></section>
+
+<section id="bibtex"><div class="wrap">
+  <div class="head"><h2>BibTeX</h2></div>
+  <div class="bib narrow"><button type="button" id="copybib">Copy</button><pre id="bib">@misc{gonzalezgauss2026scaledupmas,
+  title  = {ScaledupMAS: Statistical Evaluation of Citation-Based Coordination
+            in Large-Scale Multi-Agent Systems},
+  author = {Gonzalez Gauss, Diego Luca and Heneveld, Lucas and
+            Yao-Bate, Enrico and Zhu, Anthony},
+  year   = {2026},
+  note   = {STAT 236 final project, Harvard University}
+}</pre></div>
+</div></section>
+</main>
+<footer>ScaledupMAS &middot; STAT 236: Sparse Inference, and Network and Text Analysis (Prof. Zheng Ke), Harvard University, Fall 2026</footer>
+<script src="common.js"></script><script src="runviz.js"></script><script src="demo.js"></script>
+<script>
+document.querySelectorAll('.tabs').forEach(tabs => tabs.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
+  tabs.querySelectorAll('button').forEach(x => { const on = x === b; x.setAttribute('aria-selected', String(on)); document.getElementById(x.dataset.tab).hidden = !on; });
+})));
+document.getElementById('copybib').addEventListener('click', async e => {
+  try { await navigator.clipboard.writeText(document.getElementById('bib').textContent); e.target.textContent = 'Copied'; } catch (err) { e.target.textContent = 'Select and copy'; }
+  setTimeout(() => { e.target.textContent = 'Copy'; }, 1600);
+});
+</script>
+</body>
+</html>

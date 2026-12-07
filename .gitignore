@@ -1,0 +1,45 @@
+.DS_Store
+.env
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Downloaded runs, built corpora and analysis outputs
+/hub/
+/hub_release/
+/pool/
+/runs/
+/data/
+/out/
+/site/
+*.npz
+*.npy
+*.parquet
+*.sqlite
+*.sqlite-journal
+
+# The analysis scripts also write each figure as PDF for print; the repository keeps the PNGs
+figures/*.pdf
+
+# Written beside docs/rehearsal.md by `python -m analysis.rehearse`, for partial reruns
+docs/rehearsal.json
+
+# Run files for the website, built by scripts/data/build_site_runs.py and hosted on the dataset
+/site_build/
+.ruff_cache/
+
+# Copied from report/main.pdf when the site is deployed
+website/paper.pdf
+
+# LaTeX build files
+report/*.aux
+report/*.bbl
+report/*.blg
+report/*.fdb_latexmk
+report/*.fls
+report/*.log
+report/*.out
+docs/rehearsal.md

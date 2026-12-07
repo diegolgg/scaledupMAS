@@ -1,0 +1,19 @@
+{
+ "about": "The two runs on the Overview page. scripts/data/build_site_runs.py finds each by experiment and run id and copies its network to `graph`.",
+ "runs": [
+  {
+   "label": "Qwen3.8-27B",
+   "sub": "open model",
+   "experiment": "loop4sd_qwen27",
+   "run_id": "audit_audit-v1-x8_shards8_digest_N64_shared_scalemas_s0",
+   "graph": "featured/qwen27_sd_n64.json"
+  },
+  {
+   "label": "Claude Opus 5.5",
+   "sub": "frontier model",
+   "experiment": "grid_sd_opus",
+   "run_id": "audit_audit-v1-x8_shards8_digest_N64_shared_scalemas_s0",
+   "graph": "featured/opus_sd_n64.json"
+  }
+ ]
+}

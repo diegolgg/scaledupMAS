@@ -1,0 +1,35 @@
+cff-version: 1.2.0
+message: "If you use this code or the runs, please cite it as below."
+title: "ScaledupMAS: Statistical Evaluation of Citation-Based Coordination in Large-Scale Multi-Agent Systems"
+type: software
+authors:
+  - family-names: "Gonzalez Gauss"
+    given-names: "Diego Luca"
+  - family-names: "Heneveld"
+    given-names: "Lucas"
+  - family-names: "Yao-Bate"
+    given-names: "Enrico"
+  - family-names: "Zhu"
+    given-names: "Anthony"
+year: 2026
+version: "1.0.0"
+license: MIT
+repository-code: "https://github.com/diegolgg/scaledupMAS"
+url: "https://diegolgg.github.io/scaledupMAS"
+keywords:
+  - multi-agent systems
+  - large language models
+  - citation networks
+  - network statistics
+references:
+  - type: article
+    title: "Scaling Multi-Agent Intelligence with Substrate-Centric Coordination"
+    authors:
+      - family-names: "Qi"
+        given-names: "Zhenting"
+      - name: "et al."
+    year: 2026
+    identifiers:
+      - type: doi
+        value: "10.48550/arXiv.2610.16120"
+    url: "https://arxiv.org/abs/2610.16120"
