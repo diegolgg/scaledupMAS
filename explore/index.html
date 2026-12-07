@@ -1,0 +1,2394 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Run visualizer · ScaledupMAS</title>
+<style>
+  :root {
+    --bg: #0b0b0b;
+    --surface: #141414;
+    --surface-2: #1c1c1c;
+    --chart: #191919;
+    --border: rgba(255,255,255,0.08);
+    --border-strong: rgba(255,255,255,0.16);
+    --text: #efefef;
+    --text-dim: #cfcfcf;
+    --muted: #9c9c9c;
+    --subtle: #6b6b6b;
+    --accent: #338ced;
+    --accent-soft: #10243d;
+    --upstream: #38bdf8;
+    --downstream: #f59e0b;
+    --search-hit: #a78bfa;
+    --gold: #34d399;
+    --font: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font-family: var(--font); font-size: 14px; }
+  body { display: flex; flex-direction: column; overflow: hidden; }
+
+  /* Top bar: minimal, single row */
+  header {
+    display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+    padding: 10px 18px; background: var(--surface); border-bottom: 1px solid var(--border);
+    z-index: 20;
+  }
+  .brand { font-weight: 600; font-size: 15px; letter-spacing: -0.01em; white-space: nowrap; color: var(--text); }
+  select {
+    max-width: 440px; padding: 6px 10px; border: 1px solid var(--border-strong);
+    border-radius: 7px; background: var(--surface-2); color: var(--text); font-size: 13px;
+  }
+  .segmented {
+    display: inline-flex; background: var(--bg); padding: 3px; border-radius: 8px; gap: 2px;
+    border: 1px solid var(--border);
+  }
+  .segmented button {
+    border: none; background: transparent; padding: 5px 14px; border-radius: 6px;
+    font-size: 13px; font-weight: 500; color: var(--muted); cursor: pointer;
+  }
+  .segmented button.active {
+    background: var(--surface-2); color: var(--text);
+  }
+  .meta-pills { display: flex; gap: 8px; align-items: center; margin-left: auto; font-size: 12px; color: var(--muted); }
+  .pill {
+    padding: 3px 9px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border);
+    color: var(--text-dim); font-family: var(--mono); font-size: 11.5px;
+  }
+  .pill.good { background: #064e3b; border-color: #065f46; color: #6ee7b7; }
+  .pill.bad { background: #450a0a; border-color: #7f1d1d; color: #fca5a5; }
+
+  /* Agent filter strip */
+  .subbar {
+    display: flex; align-items: center; gap: 8px; padding: 7px 18px;
+    background: var(--surface); border-bottom: 1px solid var(--border);
+    font-size: 12px; color: var(--muted); overflow-x: auto;
+  }
+  .agent-chip {
+    display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px;
+    border-radius: 999px; border: 1px solid var(--border); background: var(--surface-2);
+    color: var(--text-dim); cursor: pointer; font-size: 12px; white-space: nowrap;
+  }
+  .agent-chip:hover { border-color: var(--border-strong); color: var(--text); }
+  .agent-chip.active { border-color: var(--accent); background: #172554; color: var(--text); font-weight: 600; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+  .btn-lite {
+    padding: 5px 11px; border-radius: 7px; border: 1px solid var(--border-strong);
+    background: var(--surface-2); color: var(--text-dim); cursor: pointer; font-size: 12.5px;
+  }
+  .btn-lite:hover { background: #1e2638; color: var(--text); }
+  .btn-lite.active { background: #172554; border-color: var(--accent); color: #bfdbfe; font-weight: 600; }
+
+  /* Replay narrative banner */
+  #replayBanner {
+    display: none; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 10px 18px; background: #1c1917; border-bottom: 1px solid #44403c;
+    color: var(--text); font-size: 13.5px; line-height: 1.4;
+  }
+  #replayBanner.visible { display: flex; }
+  #replayBanner.event-search { background: #1e1633; border-bottom-color: #4c1d95; }
+  #replayBanner.event-publish { background: #111d35; border-bottom-color: #1e3a8a; }
+  #replayBanner.event-final { background: #0a261f; border-bottom-color: #065f46; }
+  #replayBanner.event-reject { background: #2c1014; border-bottom-color: #7f1d1d; }
+  .banner-step { font-family: var(--mono); font-size: 12px; color: var(--muted); white-space: nowrap; }
+
+  /* Main workspace: canvas + right reading drawer */
+  main { flex: 1; display: flex; position: relative; overflow: hidden; }
+  #canvasWrap {
+    flex: 1; position: relative; overflow: hidden; cursor: default;
+    background-color: var(--bg);
+    background-image: radial-gradient(#1f2636 1px, transparent 1px);
+    background-size: 22px 22px;
+  }
+  #dagSvg { width: 100%; height: 100%; display: block; }
+
+  /* SVG node styling */
+  .node-card { cursor: pointer; transition: opacity 0.16s ease; }
+  .node-card.dimmed { opacity: 0.16; }
+  .edge-path { fill: none; transition: opacity 0.16s ease, stroke 0.16s ease; }
+  .edge-path.dimmed { opacity: 0.08; }
+
+  /* HTML-inside-SVG cards so text wraps cleanly and never overflows the card shape */
+  .card-fo {
+    width: 100%; height: 100%; padding: 9px 11px 8px 14px;
+    display: flex; flex-direction: column; gap: 4px;
+    overflow: hidden; user-select: none; cursor: pointer;
+    font-family: var(--font);
+  }
+  .card-fo-head {
+    display: flex; align-items: center; gap: 6px; flex-wrap: nowrap;
+    overflow: hidden; min-height: 18px;
+  }
+  .card-fo-id { font-family: var(--mono); font-size: 12px; font-weight: 700; color: #eef2f8; white-space: nowrap; }
+  .card-fo-author { font-size: 11.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .card-fo-weight { font-family: var(--mono); font-size: 10.5px; color: #8b97ad; margin-left: auto; white-space: nowrap; }
+  .card-fo-final {
+    font-size: 9.5px; font-weight: 700; padding: 1px 6px; border-radius: 999px;
+    background: #064e3b; border: 1px solid #059669; color: #6ee7b7; white-space: nowrap;
+  }
+  .card-fo-sub {
+    font-size: 12px; font-weight: 600; color: #f1f5f9; line-height: 1.3;
+    overflow: hidden; overflow-wrap: anywhere;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  }
+  .card-fo-art {
+    font-size: 11.5px; color: #cbd5e1; line-height: 1.3;
+    overflow: hidden; overflow-wrap: anywhere;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  }
+  .card-fo-foot {
+    margin-top: auto; font-family: var(--mono); font-size: 10px; color: #64748b;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .res-fo {
+    width: 100%; height: 100%; padding: 6px 10px;
+    display: flex; flex-direction: column; justify-content: center; gap: 2px;
+    overflow: hidden; user-select: none; cursor: pointer;
+    font-family: var(--mono);
+  }
+  .res-fo-kind { font-size: 9.5px; color: #8b97ad; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .res-fo-id { font-size: 12px; font-weight: 600; color: #eef2f8; overflow: hidden; overflow-wrap: anywhere; white-space: nowrap; text-overflow: ellipsis; }
+
+  /* Centered readable popup modal for full untruncated message / task reading */
+  #modalBackdrop {
+    position: fixed; inset: 0; background: rgba(5, 7, 11, 0.58);
+    backdrop-filter: blur(2px); display: none; align-items: center; justify-content: center;
+    padding: 28px; z-index: 50;
+  }
+  #modalBackdrop.open { display: flex; }
+  #modalCard {
+    width: min(720px, 92vw); max-height: 82vh; background: var(--surface);
+    border: 1px solid var(--border-strong); border-radius: 12px;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.6);
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  .modal-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 14px 20px; border-bottom: 1px solid var(--border); flex-shrink: 0;
+  }
+  .modal-body {
+    padding: 18px 20px; overflow-y: auto; flex: 1;
+    display: flex; flex-direction: column; gap: 16px;
+  }
+
+  /* Right drawer (used only for non-blocking replay search results) */
+  #drawer {
+    width: 380px; max-width: 42vw; background: var(--surface);
+    border-left: 1px solid var(--border); display: flex; flex-direction: column;
+    overflow: hidden; transition: width 0.18s ease;
+  }
+  #drawer.closed { width: 0; border-left: none; }
+  .drawer-head {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 14px 18px; border-bottom: 1px solid var(--border);
+  }
+  .drawer-body { padding: 16px 18px; overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 14px; }
+  .field-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); margin-bottom: 5px; font-weight: 600; }
+  .field-box {
+    background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px;
+    padding: 12px 14px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; word-break: normal;
+    font-size: 13.5px; color: var(--text);
+  }
+  .field-box.gt { background: #07281e; border-color: #065f46; color: #6ee7b7; font-weight: 600; }
+  .meta-row {
+    display: flex; justify-content: space-between; gap: 12px; font-size: 12.5px;
+    padding: 5px 0; border-bottom: 1px solid var(--border);
+  }
+  .sub-card {
+    background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px;
+    padding: 8px 10px; font-size: 12.5px;
+  }
+  .ref-list { display: flex; flex-wrap: wrap; gap: 6px; }
+  .ref-btn {
+    padding: 3px 9px; border-radius: 6px; border: 1px solid var(--border-strong);
+    background: var(--surface-2); color: var(--text-dim); font-family: var(--mono); font-size: 12px; cursor: pointer;
+  }
+  .ref-btn:hover { background: var(--accent-soft); border-color: var(--accent); color: #bfdbfe; }
+  .search-hit-row {
+    display: flex; flex-direction: column; gap: 4px; padding: 9px 11px;
+    border: 1px solid var(--border); border-radius: 8px; cursor: pointer; background: var(--surface-2);
+  }
+  .search-hit-row:hover { border-color: var(--search-hit); background: #1e1633; }
+  .lifted-badge {
+    display: inline-block; padding: 1px 7px; border-radius: 999px;
+    background: #3b1d78; color: #ddd6fe; font-size: 11px; font-weight: 600;
+  }
+
+  /* Bottom replay bar */
+  #replayFooter {
+    display: none; align-items: center; gap: 12px; padding: 10px 18px;
+    background: var(--surface); border-top: 1px solid var(--border);
+  }
+  #replayFooter.visible { display: flex; }
+  #replaySlider { flex: 1; accent-color: var(--accent); cursor: pointer; }
+  .ctrl-btn {
+    padding: 5px 11px; border-radius: 7px; border: 1px solid var(--border-strong);
+    background: var(--surface-2); cursor: pointer; font-size: 13px; color: var(--text);
+  }
+  .ctrl-btn:hover { background: #1f293d; }
+  .ctrl-btn.primary { background: var(--accent); color: #0b0d12; border-color: var(--accent); font-weight: 600; }
+  .empty-state {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    color: var(--muted); font-size: 14px; pointer-events: none;
+  }
+  /* ---------- Run browser: picker | graph | facts ---------- */
+  #layout { flex: 1; display: flex; min-height: 0; }
+  #picker {
+    width: 300px; flex-shrink: 0; display: flex; flex-direction: column; min-height: 0;
+    background: var(--surface); border-right: 1px solid var(--border);
+  }
+  .task-tabs { display: flex; gap: 2px; padding: 10px 10px 6px; }
+  .task-tabs button {
+    flex: 1; white-space: nowrap; font-size: 12px !important; border: 1px solid transparent; background: transparent; color: var(--muted);
+    padding: 6px 4px; border-radius: 7px; font-size: 12.5px; cursor: pointer; font-family: var(--font);
+  }
+  .task-tabs button .count { color: var(--subtle); font-size: 11px; margin-left: 3px; }
+  .task-tabs button.active { background: var(--surface-2); border-color: var(--border-strong); color: var(--text); }
+  #filterBox {
+    margin: 4px 10px 8px; padding: 7px 10px; border-radius: 7px; border: 1px solid var(--border-strong);
+    background: var(--bg); color: var(--text); font-size: 12.5px; font-family: var(--font);
+  }
+  #configList { overflow-y: auto; flex: 1; padding: 0 6px 16px; }
+  .cfg-group-title {
+    font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted);
+    font-weight: 600; padding: 12px 8px 4px;
+  }
+  .cfg-row {
+    padding: 6px 8px; border-radius: 7px; cursor: pointer; display: flex; flex-direction: column; gap: 5px;
+    border: 1px solid transparent;
+  }
+  .cfg-row:hover { background: var(--surface-2); }
+  .cfg-row.active { background: var(--surface-2); border-color: var(--border-strong); }
+  .cfg-line { display: flex; align-items: baseline; gap: 6px; font-size: 13px; color: var(--text-dim); }
+  .cfg-line .n { font-family: var(--mono); font-size: 11.5px; color: var(--muted); }
+  .cfg-line .set { font-size: 11.5px; color: #e7a35c; }
+  .cfg-line .seeds { margin-left: auto; font-size: 11px; color: var(--subtle); white-space: nowrap; }
+  .seed-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+  .seed-chip {
+    font-family: var(--mono); font-size: 11.5px; padding: 2px 8px; border-radius: 999px; cursor: pointer;
+    border: 1px solid var(--border-strong); background: var(--bg); color: var(--text-dim);
+  }
+  .seed-chip:hover { border-color: var(--accent); }
+  .seed-chip.active { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+
+  #centre { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  #graphWrap { flex: 1; position: relative; overflow: hidden; background: var(--chart); cursor: grab; }
+  #graphWrap.dragging { cursor: grabbing; }
+  #graphSvg { width: 100%; height: 100%; display: block; }
+  #cardsWrap { flex: 1; display: none; flex-direction: column; min-height: 0; }
+  body.view-cards #cardsWrap { display: flex; }
+  body.view-cards #graphWrap, body.view-cards #stepFooter { display: none; }
+  #graphNote {
+    position: absolute; inset: 0; display: none; align-items: center; justify-content: center; text-align: center;
+    color: var(--muted); font-size: 14px; padding: 40px; line-height: 1.6;
+  }
+  #tooltip {
+    position: absolute; pointer-events: none; display: none; max-width: 340px; z-index: 30;
+    background: #222; border: 1px solid var(--border-strong); border-radius: 8px; padding: 8px 10px;
+    font-size: 12px; line-height: 1.45; color: var(--text); box-shadow: 0 8px 24px rgba(0,0,0,0.5);
+  }
+  #tooltip .tt-head { font-weight: 600; margin-bottom: 2px; }
+  #tooltip .tt-dim { color: var(--muted); }
+  .axis text { fill: var(--muted); font-family: var(--font); }
+  .axis line { stroke: #303030; }
+  .lane-label { fill: var(--muted); font-family: var(--font); }
+  .node-label { fill: var(--text); font-family: var(--font); pointer-events: none;
+    paint-order: stroke; stroke: var(--chart); stroke-width: 3px; }
+
+  #stepFooter {
+    display: flex; align-items: center; gap: 10px; padding: 9px 16px;
+    background: var(--surface); border-top: 1px solid var(--border);
+  }
+  #stepSlider { flex: 1; accent-color: var(--accent); cursor: pointer; }
+  #stepLabel { font-family: var(--mono); font-size: 12px; color: var(--muted); min-width: 120px; text-align: right; }
+
+  #info {
+    width: 300px; flex-shrink: 0; overflow-y: auto; background: var(--surface);
+    border-left: 1px solid var(--border); padding: 14px 16px 24px; display: flex; flex-direction: column; gap: 18px;
+  }
+  .info-title { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); font-weight: 600; margin-bottom: 6px; }
+  .fact { display: flex; justify-content: space-between; gap: 10px; font-size: 12.5px; padding: 3.5px 0; border-bottom: 1px solid var(--border); }
+  .fact span:first-child { color: var(--muted); }
+  .fact span:last-child { text-align: right; color: var(--text); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .legend-item {
+    display: flex; align-items: center; gap: 8px; font-size: 12.5px; padding: 3px 6px; border-radius: 6px;
+    cursor: pointer; color: var(--text-dim); border: 1px solid transparent;
+  }
+  .legend-item:hover { background: var(--surface-2); }
+  .legend-item.active { border-color: var(--border-strong); background: var(--surface-2); color: var(--text); }
+  .legend-item .sw { width: 11px; height: 11px; border-radius: 50%; flex-shrink: 0; box-shadow: 0 0 0 1.5px var(--chart); }
+  .legend-item .ct { margin-left: auto; color: var(--subtle); font-variant-numeric: tabular-nums; font-size: 11.5px; }
+  .legend-note { font-size: 11.5px; color: var(--muted); line-height: 1.45; margin-top: 6px; }
+  .ramp { height: 10px; border-radius: 5px; margin: 4px 6px; }
+  .ramp-ticks { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); margin: 0 6px; }
+  .sel-text { font-size: 12.5px; line-height: 1.5; color: var(--text-dim); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .run-title { font-size: 13px; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .run-title b { color: var(--text); font-weight: 600; }
+  .kbd { font-family: var(--mono); font-size: 11px; color: var(--subtle); }
+  .toggle { display: flex; align-items: center; gap: 5px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .legend-help { font-size: 12px; line-height: 1.5; color: var(--text-dim); margin: 0 6px 8px; }
+  .task-intro { font-size: 12px; line-height: 1.5; color: var(--muted); padding: 4px 8px 6px; }
+  .task-intro a, .guide a { color: var(--accent); }
+  #btnFit { position: absolute; top: 10px; right: 12px; z-index: 5; }
+  .guide { font-size: 13.5px; line-height: 1.6; color: var(--text-dim); }
+  .guide h4 { color: var(--text); font-size: 14px; margin: 18px 0 6px; }
+  .guide p { margin: 0 0 8px; }
+  .guide ul { margin: 0 0 8px; padding-left: 20px; }
+  .guide li { margin-bottom: 4px; }
+  .guide b { color: var(--text); }
+  .prompt-box {
+    background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px;
+    font-family: var(--mono); font-size: 12px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere;
+    color: var(--text); max-height: 46vh; overflow-y: auto;
+  }
+  .prompt-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+  .prompt-head .field-label { margin: 0; }
+  .prompt-head .btn-lite { margin-left: auto; padding: 3px 9px; font-size: 11.5px; }
+  .verify { font-size: 12.5px; line-height: 1.5; padding: 9px 12px; border-radius: 8px; border: 1px solid var(--border); }
+  .verify.ok { background: #0d2416; border-color: #1f5130; color: #a7e3b6; }
+  .verify.warn { background: #2b1d0c; border-color: #6b4a12; color: #f5cf8a; }
+  details.tool { border: 1px solid var(--border); border-radius: 8px; padding: 7px 11px; margin-bottom: 6px; background: var(--surface-2); }
+  details.tool summary { cursor: pointer; font-family: var(--mono); font-size: 12.5px; color: var(--text); }
+  details.tool .tool-desc { font-size: 12.5px; color: var(--text-dim); margin: 8px 0 6px; line-height: 1.5; white-space: pre-wrap; }
+</style>
+<meta name="scalemas-data" content="https://huggingface.co/datasets/scaledupmas-236/scaledupmas-runs/resolve/main/viewer/">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;700&display=swap">
+</head>
+<body>
+
+<header>
+  <a href="../index.html" class="btn-lite" style="text-decoration:none">← Back to the site</a>
+  <div class="brand">Run visualizer</div>
+  <div class="segmented" role="tablist">
+    <button id="viewAgents" class="active" title="Network: who cites whom, between agents (N)">Network</button>
+    <button id="viewMessages" title="Timeline: which message cites which, step by step (T)">Timeline</button>
+    <button id="viewCards" title="Read: every message as a box you can read, with an event-by-event replay (R)">Read</button>
+  </div>
+  <label class="toggle" id="colourWrap">Colour <select id="colourSelect"></select></label>
+  <label class="toggle" id="citedOnlyWrap" title="Hide messages that neither cite nor are cited"><input type="checkbox" id="citedOnly" /> only cited or citing</label>
+  <div id="runTitle" class="run-title"></div>
+  <button id="btnGuide" class="btn-lite" style="margin-left:auto;" title="What the tasks, views, colours and controls mean">Guide</button>
+  <button id="btnPrompts" class="btn-lite" title="The exact system prompt, task prompt and tools this run's agents were given">Prompts</button>
+  <button id="btnTaskInfo" class="btn-lite" title="The task, its ground truth and each agent's answer">Task</button>
+</header>
+
+<div id="layout">
+  <aside id="picker">
+    <div class="task-tabs" id="taskTabs"></div>
+    <input id="filterBox" type="search" placeholder="Filter: model, N=64, case, α…" />
+    <div id="configList"></div>
+  </aside>
+
+  <section id="centre">
+    <div id="graphWrap">
+      <svg id="graphSvg">
+        <defs>
+          <marker id="ag-arrow-out" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#f59e0b" />
+          </marker>
+          <marker id="ag-arrow-in" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#38bdf8" />
+          </marker>
+        </defs>
+        <g id="gview"></g>
+      </svg>
+      <div id="graphNote"></div>
+      <button id="btnFit" class="btn-lite" title="Recentre the graph">Fit</button>
+      <div id="tooltip"></div>
+    </div>
+
+    <div id="cardsWrap">
+      <div class="subbar">
+        <span>Agents:</span>
+        <div id="agentBar" style="display:flex;gap:6px;align-items:center;"></div>
+        <div class="segmented" role="tablist" style="margin-left:auto;">
+          <button id="btnEndstate" class="active">Endstate</button>
+          <button id="btnReplay">Replay</button>
+        </div>
+      </div>
+      <div id="replayBanner">
+        <div id="bannerText"></div>
+        <div id="bannerStep" class="banner-step"></div>
+      </div>
+      <main>
+        <div id="canvasWrap">
+          <svg id="dagSvg">
+            <defs>
+              <marker id="arrow-default" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#5b6b86" />
+              </marker>
+              <marker id="arrow-up" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+                <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#38bdf8" />
+              </marker>
+              <marker id="arrow-down" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+                <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#f59e0b" />
+              </marker>
+              <marker id="arrow-res" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
+                <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#3b475e" />
+              </marker>
+            </defs>
+            <g id="viewport">
+              <g id="edgesLayer"></g>
+              <g id="nodesLayer"></g>
+            </g>
+          </svg>
+          <div id="emptyState" class="empty-state" style="display:none;">No messages published yet at this step.</div>
+        </div>
+        <aside id="drawer" class="closed">
+          <div class="drawer-head">
+            <div id="drawerTitle" style="font-weight:600;font-size:15px;"></div>
+            <button id="btnCloseDrawer" class="btn-lite">✕</button>
+          </div>
+          <div id="drawerBody" class="drawer-body"></div>
+        </aside>
+      </main>
+      <footer id="replayFooter">
+        <button id="btnStart" class="ctrl-btn" title="First event">⏮</button>
+        <button id="btnPrev" class="ctrl-btn" title="Previous">◀</button>
+        <button id="btnPlay" class="ctrl-btn primary">▶ Play</button>
+        <button id="btnNext" class="ctrl-btn" title="Next">▶</button>
+        <button id="btnEnd" class="ctrl-btn" title="Last event">⏭</button>
+        <input id="replaySlider" type="range" min="0" max="0" value="0" />
+        <label style="font-size:12px;color:var(--muted);display:flex;align-items:center;gap:5px;white-space:nowrap;">
+          <input id="chkKeyEvents" type="checkbox" checked /> Substrate events only
+        </label>
+        <button id="btnSpeed" class="ctrl-btn" style="min-width:48px;">1×</button>
+      </footer>
+    </div>
+
+    <footer id="stepFooter">
+      <button id="gStart" class="ctrl-btn" title="Step 0">⏮</button>
+      <button id="gPlay" class="ctrl-btn primary" title="Play the run step by step (space)">▶ Play</button>
+      <button id="gEnd" class="ctrl-btn" title="Last step">⏭</button>
+      <input id="stepSlider" type="range" min="0" max="0" value="0" />
+      <span id="stepLabel"></span>
+      <button id="gSpeed" class="ctrl-btn" style="min-width:48px;">1×</button>
+    </footer>
+  </section>
+
+  <aside id="info">
+    <div><div class="info-title">Run</div><div id="facts"></div></div>
+    <div><div class="info-title" id="legendTitle">Colour</div><div id="legend"></div></div>
+    <div id="selectionBox" style="display:none;"><div class="info-title" id="selTitle"></div><div id="selBody"></div></div>
+    <div class="kbd">, . previous / next seed · space play · [ ] step · N T R views · scroll to zoom, drag to pan</div>
+  </aside>
+</div>
+
+<div id="modalBackdrop">
+  <div id="modalCard" role="dialog" aria-modal="true">
+    <div class="modal-head">
+      <div id="modalTitle" style="font-weight:600;font-size:15.5px;"></div>
+      <button id="btnCloseModal" class="btn-lite">✕</button>
+    </div>
+    <div id="modalBody" class="modal-body"></div>
+  </div>
+</div>
+
+
+<script>
+// Where each run's files are read from: data/ beside this page, or another base (such as the Hugging Face dataset)
+// named by <meta name="scalemas-data" content="..."> in the page's head. The list of runs is always data/browse.json.
+const DATA_BASE = document.querySelector('meta[name="scalemas-data"]')?.getAttribute('content') || 'data/';
+const PALETTE = [
+  "#60a5fa", "#34d399", "#fbbf24", "#a78bfa", "#f472b6",
+  "#22d3ee", "#fb923c", "#818cf8", "#a3e635", "#f87171"
+];
+const CARD_W = 264;
+const CARD_H = 122;
+const RES_W = 156;
+const RES_H = 44;
+const COL_GAP = 86;
+const ROW_GAP = 24;
+
+const state = {
+  runs: [],
+  run: null,
+  mode: "endstate", // "endstate" | "replay"
+  agentFilter: null,
+  selectedNodeId: null,
+  showTaskInfo: false,
+  replayIdx: 0,
+  keyEventsOnly: true,
+  playing: false,
+  playTimer: null,
+  speedMs: 1100,
+  panX: 40, panY: 40, scale: 1,
+  layout: null,
+};
+
+function agentColor(aid) {
+  if (!aid) return "#94a3b8";
+  const m = String(aid).match(/(\d+)$/);
+  const idx = m ? parseInt(m[1], 10) : [...aid].reduce((a, c) => a + c.charCodeAt(0), 0);
+  return PALETTE[idx % PALETTE.length];
+}
+
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+function truncate(s, n) {
+  const t = String(s ?? "").replace(/\s+/g, " ").trim();
+  return t.length > n ? t.slice(0, n - 1) + "…" : t;
+}
+
+function getFilteredEvents() {
+  if (!state.run) return [];
+  const all = state.run.timeline || [];
+  if (!state.keyEventsOnly) return all;
+  return all.filter(e => ["publish_accepted", "search", "visit", "publish_rejected", "final_answer"].includes(e.event_type));
+}
+
+function computeLayout(run) {
+  const msgById = new Map(run.messages.map(m => [m.msg_id, m]));
+  const colOf = new Map();
+  const hasResources = (run.external_resources || []).length > 0;
+  const baseMsgCol = hasResources ? 1 : 0;
+
+  for (const m of run.messages) {
+    let col = baseMsgCol;
+    for (const p of (m.msg_refs || [])) {
+      if (colOf.has(p)) col = Math.max(col, colOf.get(p) + 1);
+    }
+    colOf.set(m.msg_id, col);
+  }
+
+  const cols = new Map();
+  for (const m of run.messages) {
+    const c = colOf.get(m.msg_id);
+    if (!cols.has(c)) cols.set(c, []);
+    cols.get(c).push(m);
+  }
+  for (const arr of cols.values()) {
+    arr.sort((a, b) => (a.step - b.step) || a.author.localeCompare(b.author) || (a.msg_id - b.msg_id));
+  }
+
+  const pos = new Map();
+  const maxCol = Math.max(0, ...cols.keys());
+
+  let maxRows = Math.max(1, (run.external_resources || []).length);
+  for (const arr of cols.values()) maxRows = Math.max(maxRows, arr.length);
+  const totalH = maxRows * (CARD_H + ROW_GAP);
+
+  if (hasResources) {
+    const resList = run.external_resources;
+    const resTotalH = resList.length * (RES_H + 16);
+    const yStart = Math.max(0, (totalH - resTotalH) / 2);
+    resList.forEach((r, idx) => {
+      pos.set(r.id, { x: 0, y: yStart + idx * (RES_H + 16), w: RES_W, h: RES_H, kind: "resource", data: r });
+    });
+  }
+
+  for (let c = baseMsgCol; c <= maxCol; c++) {
+    const arr = cols.get(c) || [];
+    const colH = arr.length * (CARD_H + ROW_GAP);
+    const yStart = Math.max(0, (totalH - colH) / 2);
+    const x = hasResources
+      ? RES_W + COL_GAP + (c - 1) * (CARD_W + COL_GAP)
+      : c * (CARD_W + COL_GAP);
+    arr.forEach((m, idx) => {
+      pos.set(`Message${m.msg_id}`, {
+        x, y: yStart + idx * (CARD_H + ROW_GAP), w: CARD_W, h: CARD_H, kind: "message", data: m
+      });
+    });
+  }
+
+  const parents = new Map();
+  const children = new Map();
+  for (const m of run.messages) {
+    const id = `Message${m.msg_id}`;
+    const ps = [...(m.msg_refs || []).map(p => `Message${p}`), ...(m.resource_refs || [])];
+    parents.set(id, ps);
+    for (const p of ps) {
+      if (!children.has(p)) children.set(p, []);
+      children.get(p).push(id);
+    }
+  }
+  return { pos, parents, children, msgById };
+}
+
+function getAncestors(id, parentsMap) {
+  const out = new Set();
+  const stack = [...(parentsMap.get(id) || [])];
+  while (stack.length) {
+    const cur = stack.pop();
+    if (out.has(cur)) continue;
+    out.add(cur);
+    for (const p of (parentsMap.get(cur) || [])) stack.push(p);
+  }
+  return out;
+}
+
+function getDescendants(id, childrenMap) {
+  const out = new Set();
+  const stack = [...(childrenMap.get(id) || [])];
+  while (stack.length) {
+    const cur = stack.pop();
+    if (out.has(cur)) continue;
+    out.add(cur);
+    for (const ch of (childrenMap.get(cur) || [])) stack.push(ch);
+  }
+  return out;
+}
+
+function getReplayVisibility() {
+  if (state.mode !== "replay" || !state.run) {
+    return {
+      visibleMsgIds: new Set(state.run.messages.map(m => m.msg_id)),
+      weights: Object.fromEntries(state.run.messages.map(m => [m.msg_id, m.final_weight])),
+      currentEvent: null,
+      searchHits: new Map(),
+      visitedIds: new Set(),
+      newMsgId: null,
+    };
+  }
+  const evs = getFilteredEvents();
+  const idx = Math.min(Math.max(0, state.replayIdx), Math.max(0, evs.length - 1));
+  const cur = evs[idx] || null;
+
+  const visibleMsgIds = new Set();
+  let weights = {};
+  const maxEventId = cur ? cur.event_id : -1;
+  for (const e of state.run.timeline) {
+    if (e.event_id > maxEventId) break;
+    if (e.event_type === "publish_accepted") visibleMsgIds.add(e.payload.msg_id);
+    if (e.weights_snapshot) weights = e.weights_snapshot;
+  }
+  const searchHits = new Map();
+  const visitedIds = new Set();
+  let newMsgId = null;
+  if (cur) {
+    if (cur.event_type === "search") {
+      for (const h of (cur.annotated_hits || [])) searchHits.set(h.msg_id, h);
+    } else if (cur.event_type === "visit") {
+      for (const mid of (cur.payload.returned_ids || [])) visitedIds.add(mid);
+    } else if (cur.event_type === "publish_accepted") {
+      newMsgId = cur.payload.msg_id;
+    }
+  }
+  return { visibleMsgIds, weights, currentEvent: cur, searchHits, visitedIds, newMsgId };
+}
+
+function renderGraph() {
+  if (!state.run || !state.layout) return;
+  const { pos, parents, children } = state.layout;
+  const vis = getReplayVisibility();
+
+  const visibleNodeKeys = new Set();
+  for (const mid of vis.visibleMsgIds) visibleNodeKeys.add(`Message${mid}`);
+  for (const m of state.run.messages) {
+    if (!vis.visibleMsgIds.has(m.msg_id)) continue;
+    for (const r of (m.resource_refs || [])) visibleNodeKeys.add(r);
+  }
+
+  document.getElementById("emptyState").style.display = visibleNodeKeys.size === 0 ? "flex" : "none";
+
+  let upstream = new Set(), downstream = new Set();
+  const sel = state.selectedNodeId;
+  if (sel && visibleNodeKeys.has(sel)) {
+    upstream = getAncestors(sel, parents);
+    downstream = getDescendants(sel, children);
+  }
+
+  const edgesG = document.getElementById("edgesLayer");
+  const nodesG = document.getElementById("nodesLayer");
+  edgesG.innerHTML = "";
+  nodesG.innerHTML = "";
+
+  // Draw edges
+  for (const m of state.run.messages) {
+    if (!vis.visibleMsgIds.has(m.msg_id)) continue;
+    const targetKey = `Message${m.msg_id}`;
+    const dst = pos.get(targetKey);
+    if (!dst) continue;
+
+    const allRefs = [...(m.msg_refs || []).map(p => ({ key: `Message${p}`, isMsg: true })), ...(m.resource_refs || []).map(r => ({ key: r, isMsg: false }))];
+    for (const ref of allRefs) {
+      if (!visibleNodeKeys.has(ref.key)) continue;
+      const src = pos.get(ref.key);
+      if (!src) continue;
+
+      const x1 = src.x + src.w;
+      const y1 = src.y + src.h / 2;
+      const x2 = dst.x;
+      const y2 = dst.y + dst.h / 2;
+      const dx = Math.max(36, (x2 - x1) * 0.45);
+      const d = `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
+
+      let stroke = ref.isMsg ? "#5b6b86" : "#3b475e";
+      let marker = ref.isMsg ? "url(#arrow-default)" : "url(#arrow-res)";
+      let width = ref.isMsg ? 1.7 : 1.25;
+      let dash = "";
+      if (ref.isMsg && src.data.author === m.author) dash = "5 4";
+
+      let dimmed = false;
+      if (sel && visibleNodeKeys.has(sel)) {
+        const isUp = (targetKey === sel && upstream.has(ref.key)) || (upstream.has(targetKey) && upstream.has(ref.key));
+        const isDown = (ref.key === sel && downstream.has(targetKey)) || (downstream.has(ref.key) && downstream.has(targetKey));
+        if (isUp) { stroke = "#38bdf8"; marker = "url(#arrow-up)"; width = 2.4; }
+        else if (isDown) { stroke = "#f59e0b"; marker = "url(#arrow-down)"; width = 2.4; }
+        else dimmed = true;
+      } else if (state.agentFilter) {
+        const touchesAgent = m.author === state.agentFilter || (ref.isMsg && src.data.author === state.agentFilter);
+        if (!touchesAgent) dimmed = true;
+      } else if (vis.newMsgId === m.msg_id) {
+        stroke = "#60a5fa"; marker = "url(#arrow-up)"; width = 2.5;
+      }
+
+      const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      path.setAttribute("d", d);
+      path.setAttribute("class", "edge-path" + (dimmed ? " dimmed" : ""));
+      path.setAttribute("stroke", stroke);
+      path.setAttribute("stroke-width", String(width));
+      if (dash) path.setAttribute("stroke-dasharray", dash);
+      path.setAttribute("marker-end", marker);
+      edgesG.appendChild(path);
+    }
+  }
+
+  // Draw external resource nodes
+  for (const r of (state.run.external_resources || [])) {
+    if (!visibleNodeKeys.has(r.id)) continue;
+    const box = pos.get(r.id);
+    if (!box) continue;
+    const isSel = sel === r.id;
+    const isUp = upstream.has(r.id);
+    const dimmed = (sel && visibleNodeKeys.has(sel) && !isSel && !isUp && !downstream.has(r.id));
+
+    const g = document.createElementNS("http://www.w3.org/2000/svg", "g");
+    g.setAttribute("transform", `translate(${box.x}, ${box.y})`);
+    g.setAttribute("class", "node-card" + (dimmed ? " dimmed" : ""));
+    g.addEventListener("click", (ev) => { ev.stopPropagation(); selectNode(r.id); });
+
+    const borderColor = isSel ? "#60a5fa" : (isUp ? "#38bdf8" : (r.is_gold ? "#10b981" : "#2d374b"));
+    const fillColor = r.is_gold ? "#07281e" : "#131926";
+    const kindLabel = r.kind === "shard" ? "PRIVATE SHARD" : (r.is_gold ? "GOLD DOC" : "SOURCE DOC");
+    g.innerHTML = `
+      <rect width="${box.w}" height="${box.h}" rx="8" fill="${fillColor}" stroke="${borderColor}" stroke-width="${isSel || isUp ? 2 : 1.2}"></rect>
+      <foreignObject x="0" y="0" width="${box.w}" height="${box.h}">
+        <div xmlns="http://www.w3.org/1999/xhtml" class="res-fo">
+          <div class="res-fo-kind" style="color:${r.is_gold ? '#6ee7b7' : '#8b97ad'}">${kindLabel}</div>
+          <div class="res-fo-id">${esc(r.id)}</div>
+        </div>
+      </foreignObject>
+    `;
+    nodesG.appendChild(g);
+  }
+
+  // Draw message cards
+  for (const m of state.run.messages) {
+    if (!vis.visibleMsgIds.has(m.msg_id)) continue;
+    const key = `Message${m.msg_id}`;
+    const box = pos.get(key);
+    if (!box) continue;
+
+    const wVal = Number(vis.weights[String(m.msg_id)] ?? vis.weights[m.msg_id] ?? 0);
+    const col = agentColor(m.author);
+    const isSel = sel === key;
+    const isUp = upstream.has(key);
+    const isDown = downstream.has(key);
+    const hit = vis.searchHits.get(m.msg_id);
+    const isVisited = vis.visitedIds.has(m.msg_id);
+    const isNew = vis.newMsgId === m.msg_id;
+
+    let dimmed = false;
+    if (sel && visibleNodeKeys.has(sel) && !isSel && !isUp && !isDown) dimmed = true;
+    else if (!sel && state.agentFilter && m.author !== state.agentFilter) dimmed = true;
+    else if (!sel && vis.searchHits.size > 0 && !hit) dimmed = true;
+
+    let stroke = "#262f42";
+    let strokeW = 1.25;
+    let fill = "#151a26";
+    if (isSel) { stroke = "#60a5fa"; strokeW = 2.4; fill = "#18243c"; }
+    else if (hit) { stroke = "#a78bfa"; strokeW = 2.4; fill = "#21193b"; }
+    else if (isVisited) { stroke = "#38bdf8"; strokeW = 2.4; fill = "#13263a"; }
+    else if (isNew) { stroke = "#60a5fa"; strokeW = 2.4; fill = "#172540"; }
+    else if (isUp) { stroke = "#38bdf8"; strokeW = 2; }
+    else if (isDown) { stroke = "#f59e0b"; strokeW = 2; }
+
+    const g = document.createElementNS("http://www.w3.org/2000/svg", "g");
+    g.setAttribute("transform", `translate(${box.x}, ${box.y})`);
+    g.setAttribute("class", "node-card" + (dimmed ? " dimmed" : ""));
+    g.addEventListener("click", (ev) => { ev.stopPropagation(); selectNode(key); });
+
+    const goldDot = m.tags && m.tags.cites_gold_doc
+      ? `<span title="Cites gold doc" style="width:7px;height:7px;border-radius:50%;background:#34d399;flex-shrink:0;"></span>` : "";
+    const finalTag = m.is_final_answer ? `<span class="card-fo-final">FINAL</span>` : "";
+    const hitBadge = hit
+      ? `<rect x="${box.w - 46}" y="-11" width="42" height="20" rx="10" fill="#7c3aed"></rect><text x="${box.w - 25}" y="2" text-anchor="middle" font-size="11" font-weight="700" fill="#fff">#${hit.rank}${hit.lifted_by_citations ? " ↑" : ""}</text>`
+      : "";
+    const refsSummary = (m.refs || []).length ? `refs: ${m.refs.join(", ")}` : "no refs";
+
+    g.innerHTML = `
+      <rect width="${box.w}" height="${box.h}" rx="10" fill="${fill}" stroke="${stroke}" stroke-width="${strokeW}"></rect>
+      <rect x="0" y="0" width="5" height="${box.h}" rx="3" fill="${col}"></rect>
+      <foreignObject x="0" y="0" width="${box.w}" height="${box.h}">
+        <div xmlns="http://www.w3.org/1999/xhtml" class="card-fo">
+          <div class="card-fo-head">
+            <span class="card-fo-id">Message${m.msg_id}</span>
+            <span class="card-fo-author" style="color:${col}">${esc(m.author)}</span>
+            <span class="card-fo-weight">s=${wVal.toFixed(2)}</span>
+            ${finalTag || goldDot}
+          </div>
+          <div class="card-fo-sub">${esc(m.sub_task)}</div>
+          <div class="card-fo-art">${esc(m.artifact)}</div>
+          <div class="card-fo-foot">step ${m.step} · ${esc(refsSummary)}</div>
+        </div>
+      </foreignObject>
+      ${hitBadge}
+    `;
+    nodesG.appendChild(g);
+  }
+
+  updateReplayBanner(vis.currentEvent);
+}
+
+function updateReplayBanner(ev) {
+  const banner = document.getElementById("replayBanner");
+  if (state.mode !== "replay" || !ev) {
+    banner.className = "";
+    return;
+  }
+  const evs = getFilteredEvents();
+  const aid = ev.agent_id || "datastore";
+  const col = agentColor(aid);
+  let cls = "visible";
+  let html = "";
+
+  if (ev.event_type === "publish_accepted") {
+    cls += " event-publish";
+    const mid = ev.payload.msg_id;
+    const msg = state.layout.msgById.get(mid);
+    const refs = (msg && msg.refs && msg.refs.length) ? ` citing <b>${esc(msg.refs.join(", "))}</b>` : "";
+    const deltas = (ev.weight_deltas || []).map(d => `Message${d.msg_id}: ${d.before.toFixed(2)}→${d.after.toFixed(2)}`).join(", ");
+    const boostTxt = deltas ? ` <span style="color:#7dd3fc;">(${esc(deltas)})</span>` : "";
+    html = `<span style="color:${col};font-weight:700;">${esc(aid)}</span> published <b>Message${mid}</b>${refs}: “${esc(truncate(msg?.sub_task || "", 80))}”${boostTxt}`;
+  } else if (ev.event_type === "search") {
+    cls += " event-search";
+    const hits = (ev.annotated_hits || []).map(h => `Message${h.msg_id}${h.lifted_by_citations ? "↑" : ""}`).join(", ") || "no matches";
+    html = `<span style="color:${col};font-weight:700;">${esc(aid)}</span> searched <b>“${esc(ev.payload.query)}”</b> → returned <b>${esc(hits)}</b>`;
+  } else if (ev.event_type === "visit") {
+    const ids = (ev.payload.returned_ids || []).map(id => `Message${id}`).join(", ") || "none";
+    html = `<span style="color:${col};font-weight:700;">${esc(aid)}</span> inspected <b>${esc(ids)}</b>`;
+  } else if (ev.event_type === "publish_rejected") {
+    cls += " event-reject";
+    html = `<span style="color:${col};font-weight:700;">${esc(aid)}</span> publish rejected: ${esc(truncate(ev.payload.error, 110))}`;
+  } else if (ev.event_type === "final_answer") {
+    cls += " event-final";
+    html = `<span style="color:${col};font-weight:700;">${esc(aid)}</span> submitted final answer: <b>${esc(truncate(ev.payload.answer, 90))}</b>`;
+  } else if (ev.event_type === "step_decay") {
+    html = `Global step decay applied (weights multiplied by γ = ${ev.payload.gamma})`;
+  } else {
+    html = `<span style="color:${col};font-weight:700;">${esc(aid)}</span> · ${esc(ev.event_type)}`;
+  }
+
+  banner.className = cls;
+  document.getElementById("bannerText").innerHTML = html;
+  document.getElementById("bannerStep").textContent = `Step ${ev.step} · Event ${state.replayIdx + 1} / ${evs.length}`;
+}
+
+function selectNode(nodeKey) {
+  state.showTaskInfo = false;
+  state.selectedNodeId = (state.selectedNodeId === nodeKey) ? null : nodeKey;
+  syncTaskButton();
+  renderGraph();
+  renderDrawer();
+}
+
+function syncTaskButton() {
+  document.getElementById("btnTaskInfo").classList.toggle("active", state.showTaskInfo);
+}
+
+function renderTaskInfoDrawer(titleEl, bodyEl) {
+  const ti = (B.g && B.g.task_info) || state.run.task_info || {};
+  titleEl.textContent = ti.title || (B.g && B.g.run_id) || "";
+
+  const detailsHtml = (ti.details || []).filter(d => d.value).map(d =>
+    `<div class="meta-row">
+      <span style="color:var(--muted);">${esc(d.label)}</span>
+      <span style="font-family:var(--mono);text-align:right;word-break:break-all;color:var(--text-dim);">${esc(d.value)}</span>
+    </div>`
+  ).join("");
+
+  const gtHtml = ti.ground_truth
+    ? `<div><div class="field-label">Ground Truth Answer</div><div class="field-box gt">${esc(ti.ground_truth)}</div></div>`
+    : "";
+
+  const shardEntries = Object.entries(ti.agent_shards || {});
+  const shardsHtml = shardEntries.length
+    ? `<div>
+        <div class="field-label">Private Input Shards</div>
+        <div style="display:flex;flex-direction:column;gap:6px;">
+          ${shardEntries.map(([aid, sh]) => `
+            <div class="sub-card" style="font-size:12px;">
+              <span style="color:${agentColor(aid)};font-weight:600;">${esc(aid)}</span>
+              <span style="color:var(--muted);font-family:var(--mono);margin-left:6px;">(${esc("Shard" + aid.replace("agent_", ""))})</span>
+              <div style="font-family:var(--mono);margin-top:3px;word-break:break-all;color:var(--text-dim);">${esc(JSON.stringify(sh))}</div>
+            </div>`).join("")}
+        </div>
+      </div>`
+    : "";
+
+  const outcomesHtml = (ti.agent_outcomes || []).length
+    ? `<div>
+        <div class="field-label">Agent Submissions</div>
+        <div style="display:flex;flex-direction:column;gap:7px;">
+          ${ti.agent_outcomes.map(o => {
+            const badge = o.correct === true
+              ? '<span class="pill good">✓ Correct</span>'
+              : (o.correct === false ? '<span class="pill bad">✕ Wrong</span>' : "");
+            const forced = o.forced ? '<span class="pill">forced</span>' : "";
+            const expLine = o.expected && !ti.ground_truth
+              ? `<div style="font-family:var(--mono);font-size:11px;color:#34d399;margin-top:4px;word-break:break-all;">expected: ${esc(o.expected)}</div>` : "";
+            return `
+              <div class="sub-card">
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:4px;">
+                  <span style="color:${agentColor(o.agent_id)};font-weight:600;">${esc(o.agent_id)}</span>
+                  ${badge}${forced}
+                </div>
+                <div style="font-family:var(--mono);font-size:12px;word-break:break-all;color:var(--text);">${esc(o.answer || "(empty)")}</div>
+                ${expLine}
+              </div>`;
+          }).join("")}
+        </div>
+      </div>`
+    : "";
+
+  bodyEl.innerHTML = `
+    <div><div class="field-label">Exact Task / Question</div><div class="field-box">${esc(ti.prompt || "No task description stored.")}</div></div>
+    ${gtHtml}
+    ${detailsHtml ? `<div><div class="field-label">Task Metadata</div><div>${detailsHtml}</div></div>` : ""}
+    ${shardsHtml}
+    ${outcomesHtml}
+  `;
+}
+
+function closeModal() {
+  state.selectedNodeId = null;
+  state.showTaskInfo = false;
+  syncTaskButton();
+  if (!state.run) { document.getElementById("modalBackdrop").classList.remove("open"); return; }
+  renderGraph();
+  renderDrawer();
+}
+
+function renderDrawer() {
+  const drawer = document.getElementById("drawer");
+  const titleEl = document.getElementById("drawerTitle");
+  const bodyEl = document.getElementById("drawerBody");
+  const backdrop = document.getElementById("modalBackdrop");
+  const mTitle = document.getElementById("modalTitle");
+  const mBody = document.getElementById("modalBody");
+
+  // Non-blocking right drawer ONLY for replay search hits (so highlighted #1..#k cards stay visible on canvas)
+  const vis = getReplayVisibility();
+  if (state.mode === "replay" && vis.currentEvent && vis.currentEvent.event_type === "search") {
+    const ev = vis.currentEvent;
+    drawer.classList.remove("closed");
+    titleEl.textContent = `Search by ${ev.agent_id}`;
+    const hits = ev.annotated_hits || [];
+    let rowsHtml = hits.map(h => {
+      const m = state.layout.msgById.get(h.msg_id);
+      const lift = h.lifted_by_citations
+        ? `<span class="lifted-badge">↑ lifted from BM25 #${h.bm25_rank ?? ">k"}</span>` : "";
+      return `
+        <div class="search-hit-row" onclick="selectNode('Message${h.msg_id}')">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+            <span><b>#${h.rank} Message${h.msg_id}</b> <span style="color:${agentColor(m?.author)};font-size:12px;">${esc(m?.author)}</span></span>
+            ${lift}
+          </div>
+          <div style="font-size:12.5px;color:var(--text-dim);line-height:1.4;overflow-wrap:anywhere;">${esc(m?.sub_task || "")}</div>
+          <div style="font-family:var(--mono);font-size:11px;color:var(--muted);">
+            score ${h.total_score.toFixed(3)} = s_m ${h.citation_weight.toFixed(3)} + bm25 ${h.bm25_norm.toFixed(3)}
+          </div>
+        </div>`;
+    }).join("");
+    if (!rowsHtml) rowsHtml = `<div style="color:var(--muted);">No matching messages.</div>`;
+    bodyEl.innerHTML = `
+      <div><div class="field-label">Query</div><div class="field-box">${esc(ev.payload.query)}</div></div>
+      <div><div class="field-label">Returned Top-K (click to read full message)</div><div style="display:flex;flex-direction:column;gap:8px;">${rowsHtml}</div></div>
+    `;
+  } else {
+    drawer.classList.add("closed");
+  }
+
+  // Centered full-text scrollable popup for Task info or selected Message / Resource
+  if (state.showTaskInfo) {
+    backdrop.classList.add("open");
+    renderTaskInfoDrawer(mTitle, mBody);
+    mBody.scrollTop = 0;
+    return;
+  }
+
+  if (!state.selectedNodeId || !state.layout) {
+    backdrop.classList.remove("open");
+    return;
+  }
+  const box = state.layout.pos.get(state.selectedNodeId);
+  if (!box) { backdrop.classList.remove("open"); return; }
+
+  backdrop.classList.add("open");
+  if (box.kind === "resource") {
+    const r = box.data;
+    const citers = state.layout.children.get(r.id) || [];
+    mTitle.innerHTML = r.owner
+      ? `${esc(r.id)} <span style="color:${agentColor(r.owner)};font-weight:500;font-size:13.5px;margin-left:8px;">${esc(r.owner)}</span>`
+      : esc(r.id);
+    const urlHtml = r.url
+      ? `<div><div class="field-label">URL</div><div class="field-box" style="font-family:var(--mono);font-size:12px;color:var(--accent);">${esc(r.url)}</div></div>`
+      : "";
+    const contentLabel = r.kind === "shard" ? "Private Shard Data" : "Document Content";
+    const contentHtml = r.content
+      ? `<div><div class="field-label">${contentLabel}</div><div class="field-box" style="${r.kind === 'shard' ? 'font-family:var(--mono);' : ''}">${esc(r.content)}</div></div>`
+      : `<div><div class="field-label">${contentLabel}</div><div class="field-box" style="color:var(--muted);">Content not saved in this run bundle.</div></div>`;
+    mBody.innerHTML = `
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <span class="pill">${r.kind === "shard" ? "Private Shard" : "External Document"}</span>
+        ${r.is_gold ? '<span class="pill good">Gold Evidence Doc</span>' : ""}
+        ${r.is_evidence && !r.is_gold ? '<span class="pill">Evidence Doc</span>' : ""}
+      </div>
+      ${urlHtml}
+      ${contentHtml}
+      <div>
+        <div class="field-label">Cited by (${citers.length})</div>
+        <div class="ref-list">${citers.map(c => `<button class="ref-btn" onclick="selectNode('${esc(c)}')">${esc(c)}</button>`).join("") || '<span style="color:var(--muted)">None</span>'}</div>
+      </div>
+    `;
+    mBody.scrollTop = 0;
+    return;
+  }
+
+  const m = box.data;
+  const wVal = Number(vis.weights[String(m.msg_id)] ?? vis.weights[m.msg_id] ?? m.final_weight ?? 0);
+  mTitle.innerHTML = `Message${m.msg_id} <span style="color:${agentColor(m.author)};font-weight:500;font-size:13.5px;margin-left:8px;">${esc(m.author)}</span>`;
+
+  const refsHtml = (m.refs || []).map(r => `<button class="ref-btn" onclick="selectNode('${esc(r)}')">${esc(r)}</button>`).join("") || '<span style="color:var(--muted)">None (root observation)</span>';
+  const citersHtml = (m.referenced_by || []).map(c => `<button class="ref-btn" onclick="selectNode('${esc(c)}')">${esc(c)}</button>`).join("") || '<span style="color:var(--muted)">No downstream citations yet</span>';
+
+  mBody.innerHTML = `
+    <div style="display:flex;gap:6px;flex-wrap:wrap;">
+      <span class="pill">step ${m.step}</span>
+      <span class="pill">weight s = ${wVal.toFixed(3)}</span>
+      <span class="pill">${m.token_count_payload} tok</span>
+      ${m.is_final_answer ? '<span class="pill good">Final Submission</span>' : ""}
+      ${m.tags && m.tags.cites_gold_doc ? '<span class="pill good">Cites Gold Doc</span>' : ""}
+    </div>
+    <div><div class="field-label">sub_task</div><div class="field-box">${esc(m.sub_task)}</div></div>
+    <div><div class="field-label">artifact</div><div class="field-box">${esc(m.artifact)}</div></div>
+    <div><div class="field-label">rationale</div><div class="field-box">${esc(m.rationale)}</div></div>
+    <div><div class="field-label">refs (depends on)</div><div class="ref-list">${refsHtml}</div></div>
+    <div><div class="field-label">referenced_by (built on this)</div><div class="ref-list">${citersHtml}</div></div>
+  `;
+  mBody.scrollTop = 0;
+}
+
+function applyTransform() {
+  document.getElementById("viewport").setAttribute("transform", `translate(${state.panX}, ${state.panY}) scale(${state.scale})`);
+}
+
+function fitView() {
+  if (!state.layout || state.layout.pos.size === 0) return;
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const b of state.layout.pos.values()) {
+    minX = Math.min(minX, b.x);
+    minY = Math.min(minY, b.y);
+    maxX = Math.max(maxX, b.x + b.w);
+    maxY = Math.max(maxY, b.y + b.h);
+  }
+  const wrap = document.getElementById("canvasWrap");
+  const W = wrap.clientWidth || 900;
+  const H = wrap.clientHeight || 600;
+  const pad = 48;
+  const bw = Math.max(1, maxX - minX);
+  const bh = Math.max(1, maxY - minY);
+  const scale = Math.min(1.1, Math.min((W - pad * 2) / bw, (H - pad * 2) / bh));
+  state.scale = Math.max(0.25, scale);
+  state.panX = (W - bw * state.scale) / 2 - minX * state.scale;
+  state.panY = (H - bh * state.scale) / 2 - minY * state.scale;
+  applyTransform();
+}
+
+function renderAgentBar() {
+  const bar = document.getElementById("agentBar");
+  bar.innerHTML = "";
+  const agents = [...new Set((state.run.messages || []).map(m => m.author))].sort();
+  const allBtn = document.createElement("button");
+  allBtn.className = "agent-chip" + (state.agentFilter === null ? " active" : "");
+  allBtn.textContent = "All";
+  allBtn.onclick = () => { state.agentFilter = null; renderAgentBar(); renderGraph(); };
+  bar.appendChild(allBtn);
+
+  for (const a of agents) {
+    const btn = document.createElement("button");
+    btn.className = "agent-chip" + (state.agentFilter === a ? " active" : "");
+    btn.innerHTML = `<span class="dot" style="background:${agentColor(a)}"></span>${esc(a)}`;
+    btn.onclick = () => { state.agentFilter = (state.agentFilter === a ? null : a); renderAgentBar(); renderGraph(); };
+    bar.appendChild(btn);
+  }
+}
+
+function syncReplaySlider() {
+  const evs = getFilteredEvents();
+  const sl = document.getElementById("replaySlider");
+  sl.max = Math.max(0, evs.length - 1);
+  state.replayIdx = Math.min(state.replayIdx, Math.max(0, evs.length - 1));
+  sl.value = state.replayIdx;
+}
+
+function setMode(mode) {
+  stopPlay();
+  state.mode = mode;
+  document.getElementById("btnEndstate").classList.toggle("active", mode === "endstate");
+  document.getElementById("btnReplay").classList.toggle("active", mode === "replay");
+  document.getElementById("replayFooter").classList.toggle("visible", mode === "replay");
+  if (mode === "replay") {
+    state.selectedNodeId = null;
+    state.replayIdx = 0;
+    syncReplaySlider();
+  }
+  renderGraph();
+  renderDrawer();
+}
+
+function stopPlay() {
+  state.playing = false;
+  if (state.playTimer) { clearInterval(state.playTimer); state.playTimer = null; }
+  document.getElementById("btnPlay").textContent = "▶ Play";
+}
+
+function togglePlay() {
+  if (state.playing) { stopPlay(); return; }
+  const evs = getFilteredEvents();
+  if (state.replayIdx >= evs.length - 1) state.replayIdx = 0;
+  state.playing = true;
+  document.getElementById("btnPlay").textContent = "❚❚ Pause";
+  state.playTimer = setInterval(() => {
+    const curEvs = getFilteredEvents();
+    if (state.replayIdx >= curEvs.length - 1) { stopPlay(); return; }
+    state.replayIdx += 1;
+    syncReplaySlider();
+    renderGraph();
+    renderDrawer();
+  }, state.speedMs);
+}
+
+async function loadRun(fileUrl) {
+  stopPlay();
+  const res = await fetch(fileUrl);
+  state.run = await res.json();
+  state.selectedNodeId = null;
+  state.agentFilter = null;
+  state.layout = computeLayout(state.run);
+  renderAgentBar();
+  syncReplaySlider();
+  renderGraph();
+  renderDrawer();
+  fitView();
+}
+
+// Canvas click clears selection; panning is strictly via arrow keys (zero click-vs-drag conflict!)
+const wrap = document.getElementById("canvasWrap");
+wrap.addEventListener("click", () => {
+  if (state.selectedNodeId) {
+    state.selectedNodeId = null;
+    renderGraph();
+    renderDrawer();
+  }
+});
+wrap.addEventListener("wheel", (e) => {
+  e.preventDefault();
+  const rect = wrap.getBoundingClientRect();
+  const mx = e.clientX - rect.left, my = e.clientY - rect.top;
+  const clamped = Math.max(-40, Math.min(40, e.deltaY));
+  const sens = e.ctrlKey ? 0.0038 : 0.0018;
+  const factor = Math.exp(-clamped * sens);
+  const nextScale = Math.min(2.2, Math.max(0.25, state.scale * factor));
+  state.panX = mx - (mx - state.panX) * (nextScale / state.scale);
+  state.panY = my - (my - state.panY) * (nextScale / state.scale);
+  state.scale = nextScale;
+  applyTransform();
+}, { passive: false });
+
+document.getElementById("btnEndstate").onclick = () => setMode("endstate");
+document.getElementById("btnReplay").onclick = () => setMode("replay");
+document.getElementById("btnTaskInfo").onclick = () => {
+  if (!B.g) return;
+  state.showTaskInfo = !state.showTaskInfo;
+  if (!state.run) {
+    document.getElementById("modalBackdrop").classList.toggle("open", state.showTaskInfo);
+    if (state.showTaskInfo) renderTaskInfoDrawer(document.getElementById("modalTitle"), document.getElementById("modalBody"));
+    syncTaskButton();
+    return;
+  }
+  if (state.showTaskInfo) state.selectedNodeId = null;
+  syncTaskButton();
+  renderGraph();
+  renderDrawer();
+};
+document.getElementById("btnCloseDrawer").onclick = () => {
+  document.getElementById("drawer").classList.add("closed");
+};
+document.getElementById("btnCloseModal").onclick = closeModal;
+document.getElementById("modalBackdrop").addEventListener("click", (e) => {
+  if (e.target === e.currentTarget) closeModal();
+});
+document.getElementById("modalCard").addEventListener("mousedown", (e) => e.stopPropagation());
+document.getElementById("modalCard").addEventListener("wheel", (e) => e.stopPropagation());
+document.getElementById("btnStart").onclick = () => { stopPlay(); state.replayIdx = 0; syncReplaySlider(); renderGraph(); renderDrawer(); };
+document.getElementById("btnPrev").onclick = () => { stopPlay(); state.replayIdx = Math.max(0, state.replayIdx - 1); syncReplaySlider(); renderGraph(); renderDrawer(); };
+document.getElementById("btnNext").onclick = () => { stopPlay(); state.replayIdx = Math.min(getFilteredEvents().length - 1, state.replayIdx + 1); syncReplaySlider(); renderGraph(); renderDrawer(); };
+document.getElementById("btnEnd").onclick = () => { stopPlay(); state.replayIdx = Math.max(0, getFilteredEvents().length - 1); syncReplaySlider(); renderGraph(); renderDrawer(); };
+document.getElementById("btnPlay").onclick = togglePlay;
+document.getElementById("replaySlider").oninput = (e) => {
+  stopPlay();
+  state.replayIdx = parseInt(e.target.value, 10) || 0;
+  renderGraph();
+  renderDrawer();
+};
+document.getElementById("chkKeyEvents").onchange = (e) => {
+  stopPlay();
+  state.keyEventsOnly = e.target.checked;
+  state.replayIdx = 0;
+  syncReplaySlider();
+  renderGraph();
+  renderDrawer();
+};
+const SPEEDS = [{ label: "1×", ms: 1100 }, { label: "2×", ms: 550 }, { label: "4×", ms: 260 }];
+let speedIdx = 0;
+document.getElementById("btnSpeed").onclick = (e) => {
+  speedIdx = (speedIdx + 1) % SPEEDS.length;
+  state.speedMs = SPEEDS[speedIdx].ms;
+  e.target.textContent = SPEEDS[speedIdx].label;
+  if (state.playing) { stopPlay(); togglePlay(); }
+};
+const heldArrows = new Set();
+let panVx = 0, panVy = 0;
+let panRafId = null;
+let panLastTs = 0;
+
+function panTick(ts) {
+  const dt = panLastTs ? Math.min(0.05, (ts - panLastTs) / 1000) : 0.016;
+  panLastTs = ts;
+
+  const speed = heldArrows.has("Shift") ? 1350 : 720; // px/sec
+  let tx = 0, ty = 0;
+  if (heldArrows.has("ArrowLeft")) tx += speed;
+  if (heldArrows.has("ArrowRight")) tx -= speed;
+  if (heldArrows.has("ArrowUp")) ty += speed;
+  if (heldArrows.has("ArrowDown")) ty -= speed;
+  if (tx !== 0 && ty !== 0) { tx *= 0.7071; ty *= 0.7071; }
+
+  // Smooth exponential acceleration & deceleration
+  const blend = 1 - Math.exp(-dt * (tx || ty ? 16 : 20));
+  panVx += (tx - panVx) * blend;
+  panVy += (ty - panVy) * blend;
+
+  if (Math.abs(panVx) > 0.5 || Math.abs(panVy) > 0.5) {
+    state.panX += panVx * dt;
+    state.panY += panVy * dt;
+    applyTransform();
+    panRafId = requestAnimationFrame(panTick);
+  } else {
+    panVx = 0;
+    panVy = 0;
+    panRafId = null;
+    panLastTs = 0;
+  }
+}
+
+function ensurePanLoop() {
+  if (panRafId === null) {
+    panLastTs = 0;
+    panRafId = requestAnimationFrame(panTick);
+  }
+}
+
+window.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") { closeModal(); if (B.view !== "cards" && B.sel) select(null); return; }
+  const tag = (e.target && e.target.tagName) || "";
+  if (tag === "SELECT" || tag === "INPUT" || tag === "TEXTAREA") return;
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key === ",") { flipSeed(-1); return; }
+  if (e.key === ".") { flipSeed(1); return; }
+  if (e.key === "n" || e.key === "N") { setView("agents"); return; }
+  if (e.key === "t" || e.key === "T") { setView("messages"); return; }
+  if (e.key === "r" || e.key === "R") { setView("cards"); return; }
+  if (B.view !== "cards") {
+    if (e.key === " ") { e.preventDefault(); toggleGraphPlay(); }
+    if (e.key === "[") { stopGraphPlay(); setStep(B.step - 1); }
+    if (e.key === "]") { stopGraphPlay(); setStep(B.step + 1); }
+    return;
+  }
+
+  if (e.key === "Shift") { heldArrows.add("Shift"); return; }
+  if (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "ArrowUp" || e.key === "ArrowDown") {
+    e.preventDefault();
+    heldArrows.add(e.key);
+    ensurePanLoop();
+    return;
+  }
+
+  // Replay keyboard shortcuts: Space = play/pause, [ / ] = prev/next event
+  if (state.mode === "replay") {
+    if (e.key === " ") { e.preventDefault(); togglePlay(); }
+    if (e.key === "[") document.getElementById("btnPrev").click();
+    if (e.key === "]") document.getElementById("btnNext").click();
+  }
+});
+
+window.addEventListener("keyup", (e) => {
+  heldArrows.delete(e.key);
+});
+window.addEventListener("blur", () => {
+  heldArrows.clear();
+});
+
+// =====================================================================================================
+// Run browser: pick a configuration and seed, see its agent network and message network, replay by step.
+// =====================================================================================================
+
+// Dark categorical slots in fixed order, status colours for right/wrong, and a one-hue blue ramp for shares
+// (the dataviz reference palette, dark mode). Past eight categories, the first seven keep their slot and the
+// rest fold to "other"; the legend can still highlight any one of them.
+const SLOTS = ["#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263"];
+const GOOD = "#0aac23", BAD = "#dc3c3d", NULL_C = "#454a54", OTHER_C = "#8a8f99";
+const SEQ = ["#0e3d7e", "#1757ac", "#2370cd", "#338ced", "#6aabf1", "#9dc8f7", "#cce3fd"];
+const SVGNS = "http://www.w3.org/2000/svg";
+
+const B = {
+  index: null,         // browse.json
+  task: "audit",
+  filter: "",
+  cfg: null,           // the selected configuration
+  runI: null,          // the selected run's index
+  g: null,             // its graph payload
+  derived: null,       // per-run precomputation (citers, positions)
+  view: "agents",      // agents | messages | cards
+  colourKey: null,
+  hl: null,            // a legend category (or "null") highlighted
+  sel: null,           // {kind: "agent"|"message", i}
+  step: 0,
+  playing: false, timer: null, speedIdx: 0,
+  citedOnly: false,
+  tf: { x: 0, y: 0, k: 1 },
+  cardsFor: null,      // the run whose card payload is loaded
+};
+const G_SPEEDS = [{ label: "1×", ms: 220 }, { label: "2×", ms: 110 }, { label: "4×", ms: 45 }];
+
+const $ = (id) => document.getElementById(id);
+function el(tag, attrs, parent) {
+  const e = document.createElementNS(SVGNS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+function seqColour(v) {
+  const t = Math.max(0, Math.min(1, v)) * (SEQ.length - 1);
+  const i = Math.min(SEQ.length - 2, Math.floor(t)), f = t - i;
+  const a = SEQ[i], b = SEQ[i + 1];
+  const mix = (o) => Math.round(parseInt(a.slice(o, o + 2), 16) * (1 - f) + parseInt(b.slice(o, o + 2), 16) * f);
+  return `rgb(${mix(1)},${mix(3)},${mix(5)})`;
+}
+
+// ---------- colourings ----------
+
+function sideOf(view) { return view === "agents" ? "agent" : "message"; }
+function currentColouring() { return (B.g?.colourings || []).find(c => c.key === B.colourKey) || null; }
+function sideHasValues(side) { return side && side.values.some(v => v !== null && v !== undefined); }
+
+function colourFn(side) {
+  if (!side) return () => NULL_C;
+  if (side.type === "num") return (v) => (v === null || v === undefined) ? NULL_C : seqColour(v);
+  const n = side.cats.length;
+  return (v) => {
+    if (v === null || v === undefined) return NULL_C;
+    if (side.status) return side.cats[v] === "right" ? GOOD : side.cats[v] === "wrong" ? BAD : NULL_C;
+    if (n <= SLOTS.length) return SLOTS[v];
+    return v < SLOTS.length - 1 ? SLOTS[v] : OTHER_C;
+  };
+}
+function hlMatch(side, v) {
+  if (B.hl === null) return true;
+  if (side.type !== "cat") return true;
+  if (B.hl === "null") return v === null || v === undefined;
+  return v === B.hl;
+}
+
+// ---------- picker ----------
+
+function cfgText(c) {
+  return `${c.design} ${c.model} N=${c.n} ${c.settings_label} ${c.store}`.toLowerCase();
+}
+function runOf(i) { return B.index.runs.find(r => r.i === i); }
+
+function renderTaskTabs() {
+  const tabs = $("taskTabs");
+  tabs.innerHTML = "";
+  for (const [key, title] of Object.entries(B.index.tasks)) {
+    const n = B.index.configs.filter(c => c.task === key).reduce((s, c) => s + c.runs.length, 0);
+    if (!n) continue;
+    const b = document.createElement("button");
+    b.className = key === B.task ? "active" : "";
+    b.innerHTML = `${esc(title.replace("Contradiction audit", "Audit"))}<span class="count">${n}</span>`;
+    b.title = `${title}: ${n} runs`;
+    b.onclick = () => { B.task = key; renderTaskTabs(); renderConfigList(); };
+    tabs.appendChild(b);
+  }
+}
+
+function renderConfigList() {
+  const list = $("configList");
+  list.innerHTML = "";
+  const words = B.filter.toLowerCase().split(/\s+/).filter(Boolean);
+  const cfgs = B.index.configs.filter(c => c.task === B.task && words.every(w => cfgText(c).includes(w)));
+  if (TASK_INTRO[B.task]) {
+    const intro = document.createElement("div");
+    intro.className = "task-intro";
+    intro.innerHTML = `${esc(TASK_INTRO[B.task])} <a href="#" onclick="openGuide(); return false;">More in the guide</a>`;
+    list.appendChild(intro);
+  }
+  if (!cfgs.length) { list.insertAdjacentHTML("beforeend", `<div class="legend-note" style="padding:10px;">No configuration matches.</div>`); return; }
+  let lastGroup = null;
+  for (const c of cfgs) {
+    if (c.design !== lastGroup) {
+      lastGroup = c.design;
+      const h = document.createElement("div");
+      h.className = "cfg-group-title";
+      h.textContent = c.design;
+      list.appendChild(h);
+    }
+    const row = document.createElement("div");
+    row.className = "cfg-row" + (c === B.cfg ? " active" : "");
+    const seeds = c.runs.length === 1 ? "1 seed" : `${c.runs.length} seeds`;
+    row.innerHTML = `<div class="cfg-line"><span>${esc(c.model)}</span><span class="n">N=${c.n}</span>${c.settings_label ? `<span class="set">${esc(c.settings_label)}</span>` : ""}<span class="seeds">${seeds}</span></div>`;
+    if (c === B.cfg) {
+      const chips = document.createElement("div");
+      chips.className = "seed-chips";
+      const seedCounts = {};
+      for (const i of c.runs) { const s = runOf(i).seed; seedCounts[s] = (seedCounts[s] || 0) + 1; }
+      for (const i of c.runs) {
+        const r = runOf(i);
+        const chip = document.createElement("span");
+        chip.className = "seed-chip" + (i === B.runI ? " active" : "");
+        chip.textContent = `s${r.seed}` + (seedCounts[r.seed] > 1 ? ` · ${r.experiment}` : "");
+        chip.title = `${r.experiment} / ${r.run_id} · ${r.messages.toLocaleString()} messages`;
+        chip.onclick = (e) => { e.stopPropagation(); selectRun(c, i); };
+        chips.appendChild(chip);
+      }
+      row.appendChild(chips);
+    }
+    row.onclick = () => { if (c !== B.cfg) selectRun(c, c.runs[0]); };
+    list.appendChild(row);
+  }
+  const active = list.querySelector(".cfg-row.active");
+  if (active && !isVisibleIn(active, list)) active.scrollIntoView({ block: "nearest" });
+}
+function isVisibleIn(elm, box) {
+  const a = elm.getBoundingClientRect(), b = box.getBoundingClientRect();
+  return a.top >= b.top && a.bottom <= b.bottom;
+}
+
+function flipSeed(delta) {
+  if (!B.cfg) return;
+  const k = B.cfg.runs.indexOf(B.runI);
+  const next = B.cfg.runs[(k + delta + B.cfg.runs.length) % B.cfg.runs.length];
+  if (next !== B.runI) selectRun(B.cfg, next);
+}
+
+async function selectRun(cfg, i) {
+  stopGraphPlay();
+  B.cfg = cfg;
+  B.runI = i;
+  B.task = cfg.task;
+  renderTaskTabs();
+  renderConfigList();
+  const r = runOf(i);
+  $("runTitle").innerHTML = `<b>${esc(cfg.design)}</b> · ${esc(cfg.model)} · N=${cfg.n} · seed ${esc(r.seed)}`;
+  writeHash();
+  $("graphNote").style.display = "flex";
+  $("graphNote").textContent = "Loading…";
+  const res = await fetch(`${DATA_BASE}graph/${i}.json`);
+  const g = await res.json();
+  if (B.runI !== i) return;  // another run was picked meanwhile
+  if (g.error) { $("graphNote").textContent = `Could not load this run: ${g.error}`; return; }
+  B.g = g;
+  B.derived = derive(g);
+  B.sel = null;
+  B.hl = null;
+  B.step = g.max_step;
+  const keys = g.colourings.map(c => c.key);
+  if (!keys.includes(B.colourKey)) B.colourKey = keys[0] || null;
+  $("stepSlider").max = g.max_step;
+  $("graphNote").style.display = "none";
+  renderFacts();
+  if (B.view === "cards") await showCards(); else rebuildGraph();
+}
+
+// ---------- per-run precomputation ----------
+
+function derive(g) {
+  const M = g.messages.id.length;
+  const citers = Array.from({ length: M }, () => []);
+  g.messages.refs.forEach((refs, i) => refs.forEach(j => citers[j].push(i)));
+  const touched = new Uint8Array(M);
+  g.messages.refs.forEach((refs, i) => { if (refs.length) { touched[i] = 1; refs.forEach(j => touched[j] = 1); } });
+  return { M, citers, touched, agentPos: null };
+}
+
+// Agent statistics up to step t.
+function agentStats(t) {
+  const g = B.g, n = g.n, m = g.messages;
+  const msgs = new Array(n).fill(0), recv = new Array(n).fill(0), given = new Array(n).fill(0), self = new Array(n).fill(0);
+  const edges = new Map();
+  for (let i = 0; i < m.id.length; i++) {
+    if (m.step[i] > t) continue;
+    const a = m.author[i];
+    msgs[a]++;
+    for (const j of m.refs[i]) {
+      const b = m.author[j];
+      if (a === b) { self[a]++; continue; }
+      recv[b]++; given[a]++;
+      const key = a * 100000 + b;
+      edges.set(key, (edges.get(key) || 0) + 1);
+    }
+  }
+  return { msgs, recv, given, self, edges };
+}
+
+// ---------- agent network: a force layout of the final graph, fixed for the replay ----------
+
+function forceLayout(g) {
+  const n = g.n;
+  const st = agentStats(Infinity);
+  const links = [];
+  const und = new Map();
+  for (const [key, w] of st.edges) {
+    const a = Math.floor(key / 100000), b = key % 100000;
+    const k = a < b ? a * 100000 + b : b * 100000 + a;
+    und.set(k, (und.get(k) || 0) + w);
+  }
+  const deg = new Array(n).fill(0);
+  for (const [k, w] of und) { const a = Math.floor(k / 100000), b = k % 100000; links.push({ a, b, w }); deg[a]++; deg[b]++; }
+  // Deterministic start: a sunflower spiral by agent number.
+  const x = new Float64Array(n), y = new Float64Array(n), vx = new Float64Array(n), vy = new Float64Array(n);
+  for (let i = 0; i < n; i++) { const r = 12 * Math.sqrt(i + 0.5), th = i * 2.39996; x[i] = r * Math.cos(th); y[i] = r * Math.sin(th); }
+  const maxW = Math.max(1, ...links.map(l => l.w));
+  const iters = 360;
+  for (let it = 0; it < iters; it++) {
+    const alpha = Math.pow(0.001, it / iters);
+    // repulsion
+    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+      let dx = x[j] - x[i], dy = y[j] - y[i], l2 = dx * dx + dy * dy;
+      if (l2 < 1e-6) { dx = 0.01 * (j - i); dy = 0.01; l2 = dx * dx + dy * dy; }
+      const f = -260 * alpha / l2;
+      vx[i] += dx * f; vy[i] += dy * f; vx[j] -= dx * f; vy[j] -= dy * f;
+    }
+    // springs, stronger for heavier pairs
+    for (const l of links) {
+      const dx = x[l.b] - x[l.a], dy = y[l.b] - y[l.a], d = Math.sqrt(dx * dx + dy * dy) || 1e-3;
+      const target = 46 - 18 * Math.log1p(l.w) / Math.log1p(maxW);
+      const s = (0.25 + 0.75 * Math.log1p(l.w) / Math.log1p(maxW)) / Math.min(deg[l.a], deg[l.b]);
+      const f = (d - target) / d * alpha * s;
+      vx[l.a] += dx * f * 0.5; vy[l.a] += dy * f * 0.5; vx[l.b] -= dx * f * 0.5; vy[l.b] -= dy * f * 0.5;
+    }
+    // gravity keeps loners near the rest
+    for (let i = 0; i < n; i++) { const gr = deg[i] ? 0.04 : 0.12; vx[i] -= x[i] * gr * alpha; vy[i] -= y[i] * gr * alpha; }
+    for (let i = 0; i < n; i++) { vx[i] *= 0.6; vy[i] *= 0.6; x[i] += vx[i]; y[i] += vy[i]; }
+  }
+  return Array.from({ length: n }, (_, i) => ({ x: x[i], y: y[i] }));
+}
+
+let agentEls = null;
+
+function buildAgentView() {
+  const g = B.g, d = B.derived;
+  if (!d.agentPos) d.agentPos = forceLayout(g);
+  const root = $("gview");
+  root.innerHTML = "";
+  const pos = d.agentPos;
+  const edgesG = el("g", {}, root), nodesG = el("g", {}, root), labelsG = el("g", {}, root);
+  agentEls = { edgesG, nodesG, labelsG, circles: [], edgeEls: new Map(), labels: [] };
+  const final = agentStats(Infinity);
+  // every edge of the final graph, shown or hidden per step
+  for (const [key] of final.edges) {
+    const a = Math.floor(key / 100000), b = key % 100000;
+    const p = el("path", { fill: "none", stroke: "#8a8f99", "vector-effect": "non-scaling-stroke" }, edgesG);
+    agentEls.edgeEls.set(key, { p, a, b });
+  }
+  for (let i = 0; i < g.n; i++) {
+    const c = el("circle", { cx: pos[i].x, cy: pos[i].y, r: 4, stroke: "#191919", "stroke-width": 1.5 }, nodesG);
+    c.style.cursor = "pointer";
+    c.addEventListener("mouseenter", (e) => showAgentTip(e, i));
+    c.addEventListener("mousemove", moveTip);
+    c.addEventListener("mouseleave", hideTip);
+    c.addEventListener("click", (e) => { e.stopPropagation(); select({ kind: "agent", i }); });
+    agentEls.circles.push(c);
+  }
+  fitTo(pos.map(p => [p.x, p.y]), 40);
+  updateAgentView();
+}
+
+function agentRadius(recv, maxRecv) { return 3.5 + 18 * Math.sqrt(recv / Math.max(1, maxRecv)); }
+
+function updateAgentView() {
+  const g = B.g, pos = B.derived.agentPos, st = agentStats(B.step), final = agentStats(Infinity);
+  const maxRecv = Math.max(1, ...final.recv);
+  const col = currentColouring(), side = col?.agent, cf = colourFn(side);
+  const sel = B.sel?.kind === "agent" ? B.sel.i : null;
+  const selMsgAuthor = B.sel?.kind === "message" ? B.g.messages.author[B.sel.i] : null;
+  const focus = sel ?? selMsgAuthor;
+  const maxW = Math.max(1, ...st.edges.values());
+  const radii = st.recv.map(r => agentRadius(r, maxRecv));
+  for (const [key, e] of agentEls.edgeEls) {
+    const w = st.edges.get(key) || 0;
+    if (!w) { e.p.style.display = "none"; continue; }
+    e.p.style.display = "";
+    const A = pos[e.a], Bp = pos[e.b];
+    const dx = Bp.x - A.x, dy = Bp.y - A.y, dist = Math.sqrt(dx * dx + dy * dy) || 1;
+    // end at the cited agent's rim; bend clockwise so a→b and b→a stay apart
+    const rb = radii[e.b] + 2, ex = Bp.x - dx / dist * rb, ey = Bp.y - dy / dist * rb;
+    const mx = (A.x + ex) / 2 + dy * 0.12, my = (A.y + ey) / 2 - dx * 0.12;
+    e.p.setAttribute("d", `M ${A.x} ${A.y} Q ${mx} ${my} ${ex} ${ey}`);
+    const strength = Math.log1p(w) / Math.log1p(maxW);
+    let stroke = "#8a8f99", op = 0.1 + 0.45 * strength, width = 0.6 + 2.6 * strength, marker = "";
+    if (focus !== null) {
+      if (e.a === focus) { stroke = "#f59e0b"; op = 0.85; marker = "url(#ag-arrow-out)"; }
+      else if (e.b === focus) { stroke = "#38bdf8"; op = 0.85; marker = "url(#ag-arrow-in)"; }
+      else op = 0.04;
+    } else if (B.hl !== null && side) {
+      if (!(hlMatch(side, side.values[e.a]) && hlMatch(side, side.values[e.b]))) op = 0.03;
+    }
+    e.p.setAttribute("stroke", stroke);
+    e.p.setAttribute("stroke-opacity", op.toFixed(3));
+    e.p.setAttribute("stroke-width", width.toFixed(2));
+    if (marker) e.p.setAttribute("marker-end", marker); else e.p.removeAttribute("marker-end");
+  }
+  for (let i = 0; i < g.n; i++) {
+    const c = agentEls.circles[i];
+    const v = side ? side.values[i] : null;
+    c.setAttribute("r", radii[i].toFixed(2));
+    c.setAttribute("fill", st.msgs[i] ? cf(v) : "none");
+    c.setAttribute("stroke", st.msgs[i] ? "#191919" : "#555");
+    let op = 1;
+    if (side && !hlMatch(side, v)) op = 0.12;
+    if (focus !== null && i !== focus) {
+      const linked = (st.edges.get(focus * 100000 + i) || st.edges.get(i * 100000 + focus));
+      op = Math.min(op, linked ? 1 : 0.2);
+    }
+    c.setAttribute("opacity", op);
+    c.setAttribute("stroke-width", i === focus ? 3 : 1.5);
+    if (i === focus) c.setAttribute("stroke", "#efefef");
+  }
+  // name the most-cited agents (selective direct labels)
+  agentEls.labelsG.innerHTML = "";
+  const top = st.recv.map((r, i) => [r, i]).filter(([r]) => r > 0).sort((a, b) => b[0] - a[0]).slice(0, 6).map(x => x[1]);
+  if (focus !== null && !top.includes(focus)) top.push(focus);
+  for (const i of top) {
+    const t = el("text", { x: pos[i].x + radii[i] + 3 / B.tf.k, y: pos[i].y + 4 / B.tf.k, class: "node-label" }, agentEls.labelsG);
+    t.textContent = `agent ${i}`;
+    t.setAttribute("font-size", (11 / B.tf.k).toFixed(3));
+    t.style.strokeWidth = (3 / B.tf.k).toFixed(3) + "px";
+  }
+  renderLegend(st);
+}
+
+// ---------- message network: time across, one lane per agent ----------
+
+let msgEls = null;
+
+function laneOrder() {
+  const g = B.g, col = currentColouring(), side = col?.agent;
+  const idx = Array.from({ length: g.n }, (_, i) => i);
+  if (!side || !sideHasValues(side)) return idx;
+  const key = (i) => { const v = side.values[i]; return v === null || v === undefined ? Infinity : (side.type === "num" ? -v : v); };
+  return idx.sort((a, b) => (key(a) - key(b)) || (a - b));
+}
+
+function buildMessageView() {
+  const g = B.g, d = B.derived, m = g.messages;
+  const wrap = $("graphWrap");
+  const W = Math.max(400, wrap.clientWidth), H = Math.max(300, wrap.clientHeight);
+  const L = 64, R = 24, T = 18, Bm = 34;
+  const order = laneOrder();
+  const lane = new Array(g.n);
+  order.forEach((a, k) => lane[a] = k);
+  const laneH = (H - T - Bm) / Math.max(1, g.n);
+  const maxStep = Math.max(1, g.max_step);
+  const sx = (s) => L + (s / maxStep) * (W - L - R);
+  // messages of one agent in one step sit side by side
+  const slot = new Map(), xs = new Float64Array(d.M), ys = new Float64Array(d.M);
+  const stepW = (W - L - R) / maxStep;
+  for (let i = 0; i < d.M; i++) {
+    const k = m.author[i] * 100000 + m.step[i];
+    const s = slot.get(k) || 0; slot.set(k, s + 1);
+    xs[i] = sx(m.step[i]) + Math.min(stepW * 0.8, 3) * s;
+    ys[i] = T + (lane[m.author[i]] + 0.5) * laneH;
+  }
+  d.xs = xs; d.ys = ys; d.laneH = laneH;
+  const root = $("gview");
+  root.innerHTML = "";
+  // axis
+  const ax = el("g", { class: "axis" }, root);
+  const tickEvery = maxStep > 150 ? 50 : maxStep > 60 ? 20 : maxStep > 25 ? 10 : 5;
+  for (let s = 0; s <= maxStep; s += tickEvery) {
+    el("line", { x1: sx(s), x2: sx(s), y1: T, y2: H - Bm + 4, "stroke-dasharray": "2 4" }, ax);
+    const t = el("text", { x: sx(s), y: H - Bm + 18, "text-anchor": "middle" }, ax);
+    t.textContent = s;
+  }
+  const xl = el("text", { x: W - R, y: H - 6, "text-anchor": "end" }, ax);
+  xl.textContent = "step →";
+  // lane bands: a thin swatch per agent in its colour, and the group's name where a group starts
+  const col = currentColouring(), aside = col?.agent, acf = colourFn(aside);
+  const lanesG = el("g", {}, root);
+  let lastGroup = undefined;
+  order.forEach((a, k) => {
+    const v = aside ? aside.values[a] : null;
+    el("rect", { x: L - 10, y: T + k * laneH + 0.5, width: 5, height: Math.max(0.5, laneH - 1), fill: acf(v), rx: 1 }, lanesG);
+    if (aside && sideHasValues(aside) && aside.type === "cat" && v !== lastGroup) {
+      lastGroup = v;
+      el("line", { x1: L - 12, x2: W - R, y1: T + k * laneH, y2: T + k * laneH, stroke: "#303030" }, lanesG);
+      const t = el("text", { x: L - 14, y: T + k * laneH + 11, "text-anchor": "end", class: "lane-label" }, lanesG);
+      t.textContent = v === null || v === undefined ? aside.null_label : truncate(aside.cats[v], 9);
+    }
+  });
+  if (!(aside && sideHasValues(aside) && aside.type === "cat")) {
+    const t = el("text", { x: 6, y: T + 11, class: "lane-label" }, lanesG);
+    t.textContent = "agents ↓";
+  }
+  const edgesG = el("g", {}, root), nodesG = el("g", {}, root);
+  const edgeEls = [];
+  for (let i = 0; i < d.M; i++) {
+    for (const j of m.refs[i]) {
+      const x1 = xs[j], y1 = ys[j], x2 = xs[i], y2 = ys[i];
+      let path;
+      if (Math.abs(y1 - y2) < 0.5) {
+        const bow = Math.min(24, Math.max(6, (x2 - x1) * 0.3));
+        path = `M ${x1} ${y1} Q ${(x1 + x2) / 2} ${y1 - bow} ${x2} ${y2}`;
+      } else {
+        const dx = Math.max(8, (x2 - x1) * 0.5);
+        path = `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
+      }
+      const p = el("path", { d: path, fill: "none", "vector-effect": "non-scaling-stroke" }, edgesG);
+      edgeEls.push({ p, i, j });
+    }
+  }
+  const circles = [];
+  for (let i = 0; i < d.M; i++) {
+    const c = el("circle", { cx: xs[i], cy: ys[i], r: 2, stroke: "#191919", "stroke-width": 0.8 }, nodesG);
+    c.addEventListener("mouseenter", (e) => showMsgTip(e, i));
+    c.addEventListener("mousemove", moveTip);
+    c.addEventListener("mouseleave", hideTip);
+    c.addEventListener("click", (e) => { e.stopPropagation(); select({ kind: "message", i }); });
+    c.style.cursor = "pointer";
+    circles.push(c);
+  }
+  const nowLine = el("line", { y1: T - 6, y2: H - Bm + 4, stroke: "#efefef", "stroke-opacity": 0.35, "stroke-width": 1 }, root);
+  msgEls = { edgeEls, circles, nowLine, sx };
+  B.tf = { x: 0, y: 0, k: 1 };
+  applyGraphTransform();
+  updateMessageView();
+}
+
+function updateMessageView() {
+  const g = B.g, d = B.derived, m = g.messages, t = B.step;
+  const col = currentColouring(), side = col?.message, cf = colourFn(side);
+  // citations received so far, for size
+  const recv = new Array(d.M).fill(0);
+  for (let i = 0; i < d.M; i++) if (m.step[i] <= t) for (const j of m.refs[i]) recv[j]++;
+  let focus = null;
+  if (B.sel?.kind === "message") {
+    const i = B.sel.i;
+    focus = { i, up: new Set(m.refs[i]), down: new Set(d.citers[i].filter(c => m.step[c] <= t)) };
+  }
+  const focusAgent = B.sel?.kind === "agent" ? B.sel.i : null;
+  for (const e of msgEls.edgeEls) {
+    const shown = m.step[e.i] <= t;
+    e.p.style.display = shown ? "" : "none";
+    if (!shown) continue;
+    let stroke = "#9aa3b2", op = 0.16, w = 0.8;
+    if (focus) {
+      if (e.i === focus.i) { stroke = "#38bdf8"; op = 0.95; w = 1.8; }
+      else if (e.j === focus.i) { stroke = "#f59e0b"; op = 0.95; w = 1.8; }
+      else op = 0.04;
+    } else if (focusAgent !== null) {
+      if (m.author[e.i] === focusAgent) { stroke = "#f59e0b"; op = 0.8; w = 1.2; }
+      else if (m.author[e.j] === focusAgent) { stroke = "#38bdf8"; op = 0.8; w = 1.2; }
+      else op = 0.04;
+    } else if (B.hl !== null && side) {
+      if (!(hlMatch(side, side.values[e.i]) || hlMatch(side, side.values[e.j]))) op = 0.03;
+    }
+    e.p.setAttribute("stroke", stroke);
+    e.p.setAttribute("stroke-opacity", op);
+    e.p.setAttribute("stroke-width", w);
+  }
+  const rMax = Math.max(3, Math.min(10, d.laneH * 1.6));
+  for (let i = 0; i < d.M; i++) {
+    const c = msgEls.circles[i];
+    const shown = m.step[i] <= t && (!B.citedOnly || d.touched[i]);
+    c.style.display = shown ? "" : "none";
+    if (!shown) continue;
+    const v = side ? side.values[i] : null;
+    c.setAttribute("r", Math.min(rMax, 1.8 + 1.5 * Math.sqrt(recv[i])).toFixed(2));
+    c.setAttribute("fill", cf(v));
+    let op = d.touched[i] ? 1 : 0.55;
+    if (side && !hlMatch(side, v)) op = 0.08;
+    if (focus && i !== focus.i && !focus.up.has(i) && !focus.down.has(i)) op = 0.1;
+    if (focusAgent !== null && m.author[i] !== focusAgent) op = Math.min(op, 0.15);
+    c.setAttribute("opacity", op);
+    c.setAttribute("stroke", focus && i === focus.i ? "#efefef" : "#191919");
+    c.setAttribute("stroke-width", focus && i === focus.i ? 2 : 0.8);
+  }
+  const x = msgEls.sx(t);
+  msgEls.nowLine.setAttribute("x1", x); msgEls.nowLine.setAttribute("x2", x);
+  msgEls.nowLine.style.display = t >= g.max_step ? "none" : "";
+  renderLegend(null);
+}
+
+// ---------- tooltip, selection, legend, facts ----------
+
+function catName(side, v) {
+  if (!side) return "";
+  if (v === null || v === undefined) return side.null_label;
+  return side.type === "num" ? `${Math.round(v * 100)}%` : side.cats[v];
+}
+function showTip(e, html) { const t = $("tooltip"); t.innerHTML = html; t.style.display = "block"; moveTip(e); }
+function moveTip(e) {
+  const t = $("tooltip"), r = $("graphWrap").getBoundingClientRect();
+  let x = e.clientX - r.left + 14, y = e.clientY - r.top + 14;
+  if (x + t.offsetWidth > r.width - 8) x = e.clientX - r.left - t.offsetWidth - 14;
+  if (y + t.offsetHeight > r.height - 8) y = e.clientY - r.top - t.offsetHeight - 14;
+  t.style.left = x + "px"; t.style.top = y + "px";
+}
+function hideTip() { $("tooltip").style.display = "none"; }
+
+function showAgentTip(e, i) {
+  const st = agentStats(B.step), col = currentColouring();
+  const val = col ? `<div>${esc(col.label)}: ${esc(catName(col.agent, col.agent.values[i]))}</div>` : "";
+  showTip(e, `<div class="tt-head">agent ${i}</div>${val}
+    <div class="tt-dim">${st.msgs[i]} messages · cited ${st.recv[i]}× by others · cites others ${st.given[i]}× · self ${st.self[i]}×</div>`);
+}
+function showMsgTip(e, i) {
+  const m = B.g.messages, col = currentColouring();
+  const val = col ? `<div>${esc(col.label)}: ${esc(catName(col.message, col.message.values[i]))}</div>` : "";
+  showTip(e, `<div class="tt-head">Message${m.id[i]} · agent ${m.author[i]} · step ${m.step[i]}${m.final[i] ? " · final" : ""}</div>${val}
+    <div>${esc(truncate(m.sub_task[i], 160))}</div>
+    <div class="tt-dim">cites ${m.refs[i].length} · cited by ${B.derived.citers[i].length}</div>`);
+}
+
+function select(s) {
+  B.sel = s && B.sel && s.kind === B.sel.kind && s.i === B.sel.i ? null : s;
+  renderSelection();
+  updateGraph();
+}
+
+function renderSelection() {
+  const box = $("selectionBox");
+  if (!B.sel || !B.g) { box.style.display = "none"; return; }
+  box.style.display = "";
+  const g = B.g, m = g.messages, col = currentColouring();
+  const chip = (i) => `<button class="ref-btn" onclick="select({kind:'message',i:${i}})">Message${m.id[i]}</button>`;
+  if (B.sel.kind === "message") {
+    const i = B.sel.i;
+    $("selTitle").textContent = `Message${m.id[i]} · agent ${m.author[i]} · step ${m.step[i]}`;
+    const val = col ? `<div class="fact"><span>${esc(col.label)}</span><span>${esc(catName(col.message, col.message.values[i]))}</span></div>` : "";
+    $("selBody").innerHTML = `${val}
+      <div class="fact"><span>Sources cited</span><span>${m.sources[i]}</span></div>
+      <div class="info-title" style="margin-top:10px;">sub_task</div><div class="sel-text">${esc(m.sub_task[i])}</div>
+      <div class="info-title" style="margin-top:10px;">artifact</div><div class="sel-text">${esc(m.artifact[i])}</div>
+      <div class="info-title" style="margin-top:10px;"><span style="color:#38bdf8;">●</span> cites (${m.refs[i].length})</div>
+      <div class="ref-list">${m.refs[i].map(chip).join("") || '<span class="legend-note">none</span>'}</div>
+      <div class="info-title" style="margin-top:10px;"><span style="color:#f59e0b;">●</span> cited by (${B.derived.citers[i].length})</div>
+      <div class="ref-list">${B.derived.citers[i].map(chip).join("") || '<span class="legend-note">none</span>'}</div>
+      <div style="margin-top:10px;"><button class="btn-lite" onclick="select({kind:'agent',i:${m.author[i]}})">Show agent ${m.author[i]}</button></div>`;
+  } else {
+    const i = B.sel.i, st = agentStats(B.step);
+    $("selTitle").textContent = `agent ${i}`;
+    const val = col ? `<div class="fact"><span>${esc(col.label)}</span><span>${esc(catName(col.agent, col.agent.values[i]))}</span></div>` : "";
+    const outTop = [], inTop = [];
+    for (const [key, w] of st.edges) {
+      const a = Math.floor(key / 100000), b = key % 100000;
+      if (a === i) outTop.push([w, b]);
+      if (b === i) inTop.push([w, a]);
+    }
+    const fmt = (arr) => arr.sort((x, y) => y[0] - x[0]).slice(0, 8).map(([w, o]) => `<button class="ref-btn" onclick="select({kind:'agent',i:${o}})">agent ${o} ×${w}</button>`).join("") || '<span class="legend-note">none</span>';
+    $("selBody").innerHTML = `${val}
+      <div class="fact"><span>Messages</span><span>${st.msgs[i]}</span></div>
+      <div class="fact"><span>Cited by other agents</span><span>${st.recv[i]}</span></div>
+      <div class="fact"><span>Cites other agents</span><span>${st.given[i]}</span></div>
+      <div class="fact"><span>Cites itself</span><span>${st.self[i]}</span></div>
+      <div class="info-title" style="margin-top:10px;"><span style="color:#f59e0b;">●</span> cites most</div><div class="ref-list">${fmt(outTop)}</div>
+      <div class="info-title" style="margin-top:10px;"><span style="color:#38bdf8;">●</span> cited most by</div><div class="ref-list">${fmt(inTop)}</div>`;
+  }
+}
+
+function renderLegend() {
+  const box = $("legend");
+  const col = currentColouring();
+  const side = col ? col[sideOf(B.view)] : null;
+  $("legendTitle").textContent = col ? `${col.label}${B.view === "agents" ? " (agents)" : " (messages)"}` : "Colour";
+  if (!side || !sideHasValues(side)) { box.innerHTML = `<div class="legend-note">Nothing to colour by in this view.</div>`; return; }
+  const cf = colourFn(side);
+  const counts = new Map();
+  for (const v of side.values) counts.set(v ?? null, (counts.get(v ?? null) || 0) + 1);
+  const help = colourHelp(col.key, B.g.task);
+  let html = help ? `<div class="legend-help">${esc(help)}</div>` : "";
+  if (side.type === "num") {
+    html += `<div class="legend-note" style="margin:0 6px 4px;">${esc(side.label)}</div>
+      <div class="ramp" style="background:linear-gradient(to right, ${SEQ.join(",")});"></div>
+      <div class="ramp-ticks"><span>0%</span><span>50%</span><span>100%</span></div>`;
+    if (counts.get(null)) html += `<div class="legend-item"><span class="sw" style="background:${NULL_C}"></span>${esc(side.null_label)}<span class="ct">${counts.get(null)}</span></div>`;
+  } else {
+    side.cats.forEach((name, v) => {
+      if (!counts.get(v)) return;  // a category only the other side has
+      html += `<div class="legend-item${B.hl === v ? " active" : ""}" data-v="${v}"><span class="sw" style="background:${cf(v)}"></span>${esc(name)}<span class="ct">${(counts.get(v) || 0).toLocaleString()}</span></div>`;
+    });
+    if (counts.get(null)) html += `<div class="legend-item${B.hl === "null" ? " active" : ""}" data-v="null"><span class="sw" style="background:${NULL_C}"></span>${esc(side.null_label)}<span class="ct">${counts.get(null).toLocaleString()}</span></div>`;
+    if (side.cats.length > SLOTS.length && !side.status) html += `<div class="legend-note">Past the seven most common, categories share the grey "other" colour; click any one to pick it out.</div>`;
+    else html += `<div class="legend-note">Click a category to pick it out.</div>`;
+  }
+  if (B.view === "agents") html += `<div class="legend-note">Size: citations received from other agents; line width: citations between the pair. Hover or click an agent to see whom it <span style="color:#f59e0b">cites</span> and who <span style="color:#38bdf8">cites it</span>. Self-citations are left out.</div>`;
+  else html += `<div class="legend-note">One lane per agent, ordered by colour; dots are messages, sized by citations received; lines join a message to the ones it cites. Click a message to read it and follow its <span style="color:#38bdf8">sources</span> and <span style="color:#f59e0b">citers</span>.</div>`;
+  box.innerHTML = html;
+  box.querySelectorAll(".legend-item[data-v]").forEach(it => it.onclick = () => {
+    const v = it.dataset.v === "null" ? "null" : parseInt(it.dataset.v, 10);
+    B.hl = B.hl === v ? null : v;
+    updateGraph();
+  });
+}
+
+function renderFacts() {
+  $("facts").innerHTML = (B.g?.facts || []).map(([k, v]) => `<div class="fact"><span>${esc(k)}</span><span>${esc(v)}</span></div>`).join("");
+}
+
+function renderColourSelect() {
+  const sel = $("colourSelect");
+  sel.innerHTML = "";
+  const side = sideOf(B.view);
+  const options = (B.g?.colourings || []).filter(c => sideHasValues(c[side]));
+  for (const c of options) {
+    const o = document.createElement("option");
+    o.value = c.key; o.textContent = c.label;
+    sel.appendChild(o);
+  }
+  if (options.length && !options.some(c => c.key === B.colourKey)) B.colourKey = options[0].key;
+  sel.value = B.colourKey;
+}
+
+// ---------- drawing, pan and zoom ----------
+
+function rebuildGraph() {
+  if (!B.g) return;
+  hideTip();
+  renderColourSelect();
+  $("stepSlider").value = B.step;
+  syncStepLabel();
+  if (!B.g.messages.id.length) {
+    $("gview").innerHTML = "";
+    $("graphNote").style.display = "flex";
+    $("graphNote").textContent = "This run has no messages, so there is no citation graph.";
+    return;
+  }
+  $("graphNote").style.display = "none";
+  if (B.view === "agents") buildAgentView(); else buildMessageView();
+  renderSelection();
+}
+function updateGraph() {
+  if (!B.g || !B.g.messages.id.length) return;
+  if (B.view === "agents" && agentEls) updateAgentView();
+  if (B.view === "messages" && msgEls) updateMessageView();
+  renderSelection();
+}
+function applyGraphTransform() {
+  $("gview").setAttribute("transform", `translate(${B.tf.x},${B.tf.y}) scale(${B.tf.k})`);
+  // labels keep their size on screen
+  for (const t of document.querySelectorAll("#gview .node-label, #gview .lane-label, #gview .axis text")) {
+    t.setAttribute("font-size", (11 / B.tf.k).toFixed(3));
+    if (t.classList.contains("node-label")) t.style.strokeWidth = (3 / B.tf.k).toFixed(3) + "px";
+  }
+}
+function fitTo(points, pad) {
+  const wrap = $("graphWrap");
+  const W = wrap.clientWidth || 800, H = wrap.clientHeight || 600;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const [x, y] of points) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+  if (!isFinite(x0)) return;
+  const k = Math.min(3, Math.min((W - 2 * pad) / Math.max(1, x1 - x0), (H - 2 * pad) / Math.max(1, y1 - y0)));
+  B.tf = { k, x: (W - (x1 - x0) * k) / 2 - x0 * k, y: (H - (y1 - y0) * k) / 2 - y0 * k };
+  applyGraphTransform();
+}
+function fitView2() {
+  if (!B.g) return;
+  if (B.view === "agents" && B.derived.agentPos) fitTo(B.derived.agentPos.map(p => [p.x, p.y]), 40);
+  else { B.tf = { x: 0, y: 0, k: 1 }; applyGraphTransform(); }
+}
+
+(function setupPanZoom() {
+  const wrap = $("graphWrap");
+  let drag = null;
+  wrap.addEventListener("mousedown", (e) => { drag = { x: e.clientX, y: e.clientY, tx: B.tf.x, ty: B.tf.y, moved: false }; });
+  window.addEventListener("mousemove", (e) => {
+    if (!drag) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (Math.abs(dx) + Math.abs(dy) > 3) { drag.moved = true; wrap.classList.add("dragging"); hideTip(); }
+    if (drag.moved) { B.tf.x = drag.tx + dx; B.tf.y = drag.ty + dy; applyGraphTransform(); }
+  });
+  window.addEventListener("mouseup", () => { if (drag) { wrap.classList.remove("dragging"); setTimeout(() => drag = null, 0); } });
+  wrap.addEventListener("click", () => { if (drag && drag.moved) return; if (B.sel) select(null); });
+  wrap.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    const r = wrap.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
+    const f = Math.exp(-Math.max(-40, Math.min(40, e.deltaY)) * (e.ctrlKey ? 0.006 : 0.002));
+    const k = Math.min(40, Math.max(0.2, B.tf.k * f));
+    B.tf.x = mx - (mx - B.tf.x) * (k / B.tf.k);
+    B.tf.y = my - (my - B.tf.y) * (k / B.tf.k);
+    B.tf.k = k;
+    applyGraphTransform();
+  }, { passive: false });
+  let resizeT = null;
+  window.addEventListener("resize", () => { clearTimeout(resizeT); resizeT = setTimeout(() => { if (B.view === "messages") rebuildGraph(); }, 150); });
+})();
+
+// ---------- step replay ----------
+
+function syncStepLabel() {
+  if (!B.g) return;
+  const t = B.step, m = B.g.messages;
+  let n = 0; for (let i = 0; i < m.step.length; i++) if (m.step[i] <= t) n++;
+  $("stepLabel").textContent = `step ${t} / ${B.g.max_step} · ${n.toLocaleString()} msgs`;
+}
+function setStep(t) {
+  if (!B.g) return;
+  B.step = Math.max(0, Math.min(B.g.max_step, t));
+  $("stepSlider").value = B.step;
+  syncStepLabel();
+  updateGraph();
+}
+function stopGraphPlay() {
+  B.playing = false;
+  if (B.timer) { clearInterval(B.timer); B.timer = null; }
+  $("gPlay").textContent = "▶ Play";
+}
+function toggleGraphPlay() {
+  if (!B.g) return;
+  if (B.playing) { stopGraphPlay(); return; }
+  if (B.step >= B.g.max_step) setStep(0);
+  B.playing = true;
+  $("gPlay").textContent = "❚❚ Pause";
+  B.timer = setInterval(() => {
+    if (B.step >= B.g.max_step) { stopGraphPlay(); return; }
+    setStep(B.step + 1);
+  }, G_SPEEDS[B.speedIdx].ms);
+}
+$("gPlay").onclick = toggleGraphPlay;
+$("gStart").onclick = () => { stopGraphPlay(); setStep(0); };
+$("gEnd").onclick = () => { stopGraphPlay(); setStep(B.g ? B.g.max_step : 0); };
+$("stepSlider").oninput = (e) => { stopGraphPlay(); setStep(parseInt(e.target.value, 10) || 0); };
+$("gSpeed").onclick = (e) => {
+  B.speedIdx = (B.speedIdx + 1) % G_SPEEDS.length;
+  e.target.textContent = G_SPEEDS[B.speedIdx].label;
+  if (B.playing) { stopGraphPlay(); toggleGraphPlay(); }
+};
+
+// ---------- views ----------
+
+const CARD_LIMIT = 600;
+
+async function showCards() {
+  stopGraphPlay();
+  const r = runOf(B.runI);
+  if (B.cardsFor === B.runI) { fitView(); return; }
+  const go = async () => {
+    $("emptyState").style.display = "flex";
+    $("emptyState").textContent = "Loading the messages (the run is replayed on the server)…";
+    await loadRun(`${DATA_BASE}run/${B.runI}.json`);
+    B.cardsFor = B.runI;
+    $("emptyState").style.display = "none";
+  };
+  if (r.messages > CARD_LIMIT) {
+    $("edgesLayer").innerHTML = ""; $("nodesLayer").innerHTML = "";
+    const es = $("emptyState");
+    es.style.display = "flex"; es.style.pointerEvents = "auto";
+    es.innerHTML = `<div style="text-align:center;line-height:1.7;">This run has ${r.messages.toLocaleString()} messages. The Read view is made for small runs;<br/>Network and Timeline show this one better.<br/><button class="btn-lite" id="cardsAnyway" style="margin-top:10px;">Load it anyway</button></div>`;
+    $("cardsAnyway").onclick = () => { es.style.pointerEvents = "none"; go(); };
+    return;
+  }
+  await go();
+}
+
+function applyViewUI(v) {
+  document.body.classList.toggle("view-cards", v === "cards");
+  $("viewAgents").classList.toggle("active", v === "agents");
+  $("viewMessages").classList.toggle("active", v === "messages");
+  $("viewCards").classList.toggle("active", v === "cards");
+  $("colourWrap").style.display = v === "cards" ? "none" : "";
+  $("citedOnlyWrap").style.display = v === "messages" ? "" : "none";
+  $("legend").parentElement.style.display = v === "cards" ? "none" : "";
+}
+
+function setView(v) {
+  if (v === B.view) return;
+  B.view = v;
+  applyViewUI(v);
+  B.hl = null;
+  writeHash();
+  if (v === "cards") { showCards(); return; }
+  if (typeof stopPlay === "function") stopPlay();
+  rebuildGraph();
+}
+$("viewAgents").onclick = () => setView("agents");
+$("viewMessages").onclick = () => setView("messages");
+$("viewCards").onclick = () => setView("cards");
+$("colourSelect").onchange = (e) => {
+  B.colourKey = e.target.value; B.hl = null;
+  writeHash();
+  if (B.view === "messages") rebuildGraph(); else updateGraph();
+};
+$("citedOnly").onchange = (e) => { B.citedOnly = e.target.checked; updateGraph(); };
+$("filterBox").oninput = (e) => { B.filter = e.target.value; renderConfigList(); };
+
+// ---------- URL state: #experiment/run_id&view=…&colour=… ----------
+
+function writeHash() {
+  if (B.runI === null) return;
+  const r = runOf(B.runI);
+  const h = `#${encodeURIComponent(r.experiment)}/${encodeURIComponent(r.run_id)}?view=${B.view}${B.colourKey ? `&colour=${B.colourKey}` : ""}`;
+  if (location.hash !== h) history.replaceState(null, "", h);
+}
+function readHash() {
+  const h = decodeURIComponent(location.hash.slice(1));
+  if (!h) return null;
+  const [path, query] = h.split("?");
+  const [experiment, run_id] = path.split("/");
+  const params = new URLSearchParams(query || "");
+  return { experiment, run_id, view: params.get("view"), colour: params.get("colour") };
+}
+
+// a pasted link or back/forward: go to the run (and view) it names
+window.addEventListener("hashchange", () => {
+  const want = readHash();
+  if (!want || !B.index) return;
+  const r = B.index.runs.find(r => r.experiment === want.experiment && r.run_id === want.run_id);
+  if (want.colour) B.colourKey = want.colour;
+  if (["agents", "messages", "cards"].includes(want.view) && want.view !== B.view) {
+    B.view = want.view; applyViewUI(B.view);
+    if (r && r.i === B.runI) { if (B.view === "cards") showCards(); else rebuildGraph(); }
+  }
+  if (r && r.i !== B.runI) selectRun(B.index.configs.find(c => c.runs.includes(r.i)), r.i);
+});
+
+async function initBrowser() {
+  const res = await fetch("data/browse.json");
+  B.index = await res.json();
+  if (!B.index.configs.length) {
+    $("graphNote").style.display = "flex";
+    $("graphNote").textContent = "No runs found.";
+    return;
+  }
+  const want = readHash();
+  let cfg = null, runI = null;
+  if (want) {
+    const r = B.index.runs.find(r => r.experiment === want.experiment && r.run_id === want.run_id);
+    if (r) { runI = r.i; cfg = B.index.configs.find(c => c.runs.includes(r.i)); }
+    if (want.colour) B.colourKey = want.colour;
+    if (["agents", "messages", "cards"].includes(want.view)) B.view = want.view;
+  }
+  if (!cfg) {
+    // start on the audit's main arm if it is there, else the first configuration
+    const main = B.index.configs.filter(c => c.task === "audit" && c.design.startsWith("8 shards") && c.n === 64 && !c.settings_label);
+    cfg = main.sort((a, b) => b.runs.length - a.runs.length)[0] || B.index.configs[0];
+    runI = cfg.runs[0];
+  }
+  applyViewUI(B.view);
+  let seen = false;
+  try { seen = localStorage.getItem("scalemas-guide-seen") === "1"; } catch (e) { /* private mode */ }
+  if (!seen) openGuide();
+  await selectRun(cfg, runI);
+}
+
+
+// ---------- plain-language help: the guide, the task intros above the run list, a line per colouring ----------
+
+const TASK_INTRO = {
+  audit: `Agents read software documentation (1,072 snippets from 14 projects such as numpy, docker and kubernetes) in which 67 pairs of contradicting snippets were planted. They publish a digest of each snippet they read and report the contradicting pairs they find.`,
+  phantomwiki: `Agents answer 100 questions about a fictional wiki of 1,000 people, each question chaining up to 4 relations ("Who is the nephew of the friend of X?"). Every agent gets the same questions and must read several articles per answer.`,
+  silo: `Agents compute one exact answer (a maximum, a vote, a prefix sum, a sorted list…) from data split across them, one piece per agent, so they must pool what they hold. Cases come from the Silo-Bench paper; I, II and III are its three coordination levels.`,
+};
+
+function colourHelp(key, task) {
+  const H = {
+    shard: task === "audit" && B.g && /topic/i.test(B.g.facts.find(f => f[0] === "Design")?.[1] || "")
+      ? "The group of projects an agent was given: four topic blocks, each agent holding one block or a pair of blocks (ten holdings in all). Messages take their author's holding."
+      : "The slice of the corpus an agent was dealt (agent a holds shard a mod S). The two halves of each planted pair sit in different shards, so pairs can only be found by pooling. Messages take their author's shard.",
+    domain: {
+      audit: "The software project a message is about, from the snippets it cites (mixed: more than one). An agent takes the project most of its messages are about.",
+      phantomwiki: "The family tree of the people a message cites or names (mixed: more than one). Trees are the groups of people linked by family relations in the wiki. An agent takes its most common tree.",
+      silo: "local: a fact that one agent's own data settles. combined: a claim that needs several agents' data. An agent takes its most common kind.",
+    }[task] || "",
+    right: {
+      audit: "Whether a message's checkable claim is true: a digest repeating a planted false claim is wrong, one stating the true claim is right, a real reported pair is right, a pair that is not planted is wrong. Most digests make no judged claim (grey). An agent's colour is the share of its judged messages that are right.",
+      phantomwiki: "Whether the facts or answers a message states hold in the wiki's database. An agent's colour is the share of its judged messages that are right.",
+      silo: "Whether a message's stated fact is right against the agents' data and the expected answer (only six cases are labelled message by message). An agent's colour is the share of its judged messages that are right.",
+    }[task] || "",
+    answer: task === "silo"
+      ? "Whether the agent's final submitted answer was exactly right. Messages take their author's result."
+      : "The share of the questions the agent answered exactly in its final answer. Messages take their author's share.",
+    claim: task === "audit"
+      ? "report: names a planted pair. false_report: names a pair that was not planted. report_edited: names the edited snippet with the wrong partner. edit: a digest repeating a planted false claim. original: a digest stating the true claim."
+      : "answer: states an answer to a question. fact: states a fact the wiki can check.",
+  };
+  return H[key] || "";
+}
+
+const GUIDE_HTML = `
+  <div class="guide">
+  <p>This page shows the <b>citation graphs</b> of our ScaleMAS runs. In a run, N agents work on one task and share a
+  <b>store</b>: they publish short messages to it, search it, and each message must <b>cite</b> the messages and sources it
+  builds on. The citations form a network, and that network is what you see here. The page is for looking at the
+  data, not for reading off results.</p>
+
+  <h4>Picking a run</h4>
+  <p>The left column lists runs by <b>task</b> (tabs), then by <b>design</b> or case (grey headings), then by
+  <b>configuration</b>: model, number of agents N, and any setting that differs from the usual one. Click a configuration,
+  then a <b>seed</b> chip (s0, s1, …) to switch between repeats of the same configuration. The <span class="kbd">,</span>
+  and <span class="kbd">.</span> keys step through seeds. The filter box matches words such as "opus", "N=64" or "II-11".</p>
+  <p>Settings shown in orange: <b>α</b> is the citation boost (usually 0.3; α 0.0 means search ranks by relevance alone and
+  citations don't make a message easier to find), <b>γ</b> is how fast that boost fades each step (usually 0.98), and
+  <b>tokens</b> is the cap on a message's length (usually 256 on the audit).</p>
+
+  <h4>The three tasks</h4>
+  <p><b>Contradiction audit.</b> ${TASK_INTRO.audit} The design says what each agent can read:</p>
+  <ul>
+    <li><b>8 shards</b> (the main design): the corpus is dealt into 8 slices and each agent may read only its own (agent a holds slice a mod 8, so at N = 64 eight agents share each slice). The two halves of every planted pair lie in different slices, so pairs are found only through the store. <b>4, 16, 32 shards</b> change the number of slices.</li>
+    <li><b>no shards</b> (heading "digests" alone): every agent can read the whole corpus.</li>
+    <li><b>topic blocks</b>: projects grouped into four blocks, each agent holding one block or two.</li>
+    <li><b>placebo</b>: the 8-shard design on a corpus with nothing planted.</li>
+    <li><b>digests</b> appears in every audit design: agents are told to publish a digest, a short summary of the checkable claims, of each snippet they read. Most audit messages are digests; the rest are reports of contradicting pairs.</li>
+  </ul>
+  <p><b>PhantomWiki.</b> ${TASK_INTRO.phantomwiki}</p>
+  <p><b>Silo-Bench.</b> ${TASK_INTRO.silo}</p>
+
+  <h4>The three views</h4>
+  <ul>
+    <li><b>Network</b> (who cites whom): one dot per agent. A line joins two agents when one cites the other's messages, thicker for more citations. A dot's size is how often other agents cite it. Hover or click an agent to see whom it <span style="color:#f59e0b">cites</span> and who <span style="color:#38bdf8">cites it</span>. Hollow rings are agents that had not published yet.</li>
+    <li><b>Timeline</b> (which message cites which): one dot per message. Time (the step) runs left to right, with one row per agent, rows grouped by colour. A line joins a message to each message it cites, and a dot's size is how often it is cited. Click a message to read it. "only cited or citing" hides messages outside any citation.</li>
+    <li><b>Read</b> (the messages themselves): the original viewer. Every message is a box you can read, laid out by what it cites, with an event-by-event replay of each search and publish. It suits small runs; on big ones it asks before loading.</li>
+  </ul>
+  <p>Keys <span class="kbd">N</span> <span class="kbd">T</span> <span class="kbd">R</span> switch views.</p>
+
+  <h4>Colour</h4>
+  <p>The Colour menu offers what the chosen run has. The panel on the right explains the current choice and lists its categories; click one to pick it out.</p>
+  <ul>
+    <li><b>What it can read</b> (audit only): the part of the corpus an agent was given, its shard or its topic blocks.</li>
+    <li><b>Topic</b>: what a message is about. On the audit, the software project; on PhantomWiki, the family tree of the people it names; on Silo-Bench, whether it states a fact from the agent's own data (local) or one that needs others' data (combined).</li>
+    <li><b>Correct?</b>: whether a message's claim checks out against the task's ground truth (grey: no checkable claim). For agents, the share of their checked messages that are right.</li>
+    <li><b>Final answer</b>: how the agent's final answer scored (Silo-Bench: right or wrong; PhantomWiki: share of questions answered exactly).</li>
+    <li><b>Message type</b>: what sort of statement a message makes, such as a digest or a reported contradiction.</li>
+  </ul>
+  <p>Past seven categories (e.g. 14 projects, 20 family trees), the rarer ones share a grey "other" colour so the main ones stay distinct.</p>
+
+  <h4>Controls</h4>
+  <ul>
+    <li><b>Replay</b> (bottom bar): drag the slider or press ▶ to watch the graph grow step by step. A step is one round in which every agent takes a turn. Space plays or pauses, and <span class="kbd">[</span> <span class="kbd">]</span> move one step.</li>
+    <li><b>Zoom and pan</b>: scroll to zoom, drag to pan, and <b>Fit</b> (top right of the graph) recentres.</li>
+    <li><b>Prompts</b> (top right): the exact system prompt, each agent's task prompt and the tools the agents had. Runs don't store their prompts, so the page rebuilds them with the code at the run's own commit and says whether the rebuilt task matches the one the run recorded.</li>
+    <li><b>Task</b> (top right): the task, its ground truth and each agent's answer.</li>
+    <li><b>Facts</b> (right panel): model, N, seed, steps, numbers of messages and citations, and the task's own score.</li>
+    <li>The address bar names the run, view and colouring, so you can send someone a link to exactly what you see.</li>
+  </ul>
+  </div>`;
+
+function openGuide() {
+  state.selectedNodeId = null;
+  state.showTaskInfo = false;
+  syncTaskButton();
+  $("modalTitle").textContent = "How to read this page";
+  $("modalBody").innerHTML = GUIDE_HTML;
+  $("modalBackdrop").classList.add("open");
+  $("modalBody").scrollTop = 0;
+  try { localStorage.setItem("scalemas-guide-seen", "1"); } catch (e) { /* private mode */ }
+}
+$("btnGuide").onclick = openGuide;
+$("btnFit").onclick = (e) => { e.stopPropagation(); fitView2(); };
+$("btnFit").addEventListener("mousedown", (e) => e.stopPropagation());
+
+
+// ---------- the exact prompts, rebuilt with the run's own code ----------
+
+const promptCache = new Map();
+
+function promptBlock(label, text, id) {
+  return `<div><div class="prompt-head"><div class="field-label">${label}</div>
+    <button class="btn-lite" onclick="copyPrompt('${id}', this)">Copy</button></div>
+    <div class="prompt-box" id="${id}">${esc(text)}</div></div>`;
+}
+function copyPrompt(id, btn) {
+  const text = $(id).textContent;
+  navigator.clipboard.writeText(text).then(() => { btn.textContent = "Copied"; setTimeout(() => btn.textContent = "Copy", 1200); });
+}
+
+function renderPrompts(p, agent) {
+  const body = $("modalBody");
+  if (p.error) {
+    body.innerHTML = `<div class="verify warn">${esc(p.error)}</div>`;
+    return;
+  }
+  const n = p.users.length;
+  const distinct = new Set(p.users.map(u => u.replace(/\d+/g, "#"))).size;
+  const verify = p.exact
+    ? `<div class="verify ok">✓ Exact. Runs don't store their prompts, so these were rebuilt with the code of commit <b>${esc(p.git_sha)}</b>, the one this run ran, and the rebuilt task is identical to the task the run recorded (benchmark, task id and every setting).</div>`
+    : `<div class="verify warn">Rebuilt with commit ${esc(p.git_sha)}, but the rebuilt task differs from the recorded one in: ${esc(p.mismatch.join(", "))}. Treat these prompts as approximate.</div>`;
+  const options = Array.from({ length: n }, (_, i) => `<option value="${i}"${i === agent ? " selected" : ""}>agent ${i}</option>`).join("");
+  const sameNote = distinct === 1
+    ? "Every agent gets this prompt with only its own number changed."
+    : "Agents' prompts differ beyond their number (their own data, shard or starting question), so pick one.";
+  const tools = p.tools.map(t => `<details class="tool"><summary>${esc(t.name)}</summary>
+      <div class="tool-desc">${esc(t.description)}</div>
+      <div class="prompt-box" style="max-height:30vh;">${esc(JSON.stringify(t.parameters, null, 2))}</div></details>`).join("");
+  const other = [];
+  if (p.other.FORCED_SUBMISSION_PROMPT) other.push(promptBlock("Last turn: sent as a user message when an agent reaches the action or step limit without submitting", p.other.FORCED_SUBMISSION_PROMPT, "pForced"));
+  if (p.other.SUMMARIZATION_SYSTEM_PROMPT && p.summarization) other.push(promptBlock("Summarizer: the system prompt of the separate call that condenses an agent's long history", p.other.SUMMARIZATION_SYSTEM_PROMPT, "pSumm"));
+  body.innerHTML = `
+    ${verify}
+    ${promptBlock("System prompt (the same for every agent)", p.system, "pSystem")}
+    <div>
+      <div class="prompt-head"><div class="field-label">Task prompt: the first user message, for</div>
+        <select id="promptAgent" style="max-width:140px;">${options}</select>
+        <button class="btn-lite" onclick="copyPrompt('pUser', this)">Copy</button></div>
+      <div class="legend-note" style="margin:0 0 6px;">${sameNote}</div>
+      <div class="prompt-box" id="pUser">${esc(p.users[agent] ?? "")}</div>
+    </div>
+    <div><div class="field-label">Tools (${p.tools.length}), offered on every turn</div>${tools}</div>
+    ${other.join("")}`;
+  $("promptAgent").onchange = (e) => { $("pUser").textContent = p.users[parseInt(e.target.value, 10)] ?? ""; };
+}
+
+async function openPrompts() {
+  if (B.runI === null) return;
+  state.selectedNodeId = null;
+  state.showTaskInfo = false;
+  syncTaskButton();
+  const r = runOf(B.runI);
+  $("modalTitle").textContent = `Prompts · ${B.cfg.design} · ${B.cfg.model} · N=${B.cfg.n} · seed ${r.seed}`;
+  $("modalBackdrop").classList.add("open");
+  const agent = B.sel?.kind === "agent" ? B.sel.i : B.sel?.kind === "message" ? B.g.messages.author[B.sel.i] : 0;
+  let p = promptCache.get(B.runI);
+  if (!p) {
+    $("modalBody").innerHTML = `<div class="legend-note">Rebuilding this run's prompts with the code it ran (a few seconds the first time)…</div>`;
+    const runI = B.runI;
+    p = await (await fetch(`${DATA_BASE}prompts/${runI}.json`)).json();
+    promptCache.set(runI, p);
+    if (B.runI !== runI || !$("modalBackdrop").classList.contains("open")) return;
+  }
+  renderPrompts(p, agent);
+  $("modalBody").scrollTop = 0;
+}
+$("btnPrompts").onclick = openPrompts;
+
+initBrowser();
+</script>
+</body>
+</html>
